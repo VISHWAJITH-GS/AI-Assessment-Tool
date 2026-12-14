@@ -25,7 +25,8 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 def email_allowed(email: str) -> bool:
     domain = get_settings().allowed_email_domain.lower()
-    return email.lower().endswith("@" + domain)
+    lower = email.lower()
+    return lower.endswith("@" + domain) or lower.endswith("@student." + domain)
 
 
 def current_user(request: Request) -> dict:
