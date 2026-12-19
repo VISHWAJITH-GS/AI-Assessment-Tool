@@ -21,6 +21,7 @@ export interface AssignmentReviewProps {
   deadline: string;
   maxMarks: number;
   latePenaltyPerDay: number;
+  latePenaltyCap: number;
   hardCutoffDays: number | '';
   isGroup: boolean;
   maxGroupSize: number;
@@ -44,6 +45,7 @@ export function AssignmentReviewStep({
   deadline,
   maxMarks,
   latePenaltyPerDay,
+  latePenaltyCap,
   hardCutoffDays,
   isGroup,
   maxGroupSize,
@@ -100,7 +102,7 @@ export function AssignmentReviewStep({
               <dt className="text-xs text-muted-fg">Late penalty</dt>
               <dd className="font-medium text-fg tabular-nums">
                 {Number(latePenaltyPerDay) > 0
-                  ? `${formatMarks(latePenaltyPerDay)} marks/day`
+                  ? `${formatMarks(latePenaltyPerDay)}% per day (cap ${formatMarks(latePenaltyCap)}%)`
                   : 'No late penalty'}
               </dd>
             </div>

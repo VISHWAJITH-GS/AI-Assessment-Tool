@@ -80,6 +80,9 @@ export function AssignmentWizard({
   const [latePenaltyPerDay, setLatePenaltyPerDay] = useState(
     initial ? Number(initial.late_penalty_per_day) : 2
   );
+  const [latePenaltyCap, setLatePenaltyCap] = useState(
+    initial ? Number(initial.late_penalty_cap) : 100
+  );
   const [hardCutoffDays, setHardCutoffDays] = useState<number | ''>(
     initial?.hard_cutoff_days ?? 3
   );
@@ -158,6 +161,7 @@ export function AssignmentWizard({
         is_group: isGroup,
         max_group_size: isGroup ? Number(maxGroupSize) : null,
         late_penalty_per_day: Number(latePenaltyPerDay),
+        late_penalty_cap: Number(latePenaltyCap),
         hard_cutoff_days: hardCutoffDays === '' ? null : Number(hardCutoffDays),
       };
 
@@ -390,14 +394,29 @@ export function AssignmentWizard({
             </div>
             <div>
               <label htmlFor="asg-late-pen" className="block text-sm font-medium text-fg">
-                Late penalty (marks/day)
+                Late penalty (% per day)
               </label>
               <input
                 id="asg-late-pen"
                 type="number"
                 min={0}
+                max={100}
                 value={latePenaltyPerDay}
                 onChange={(e) => setLatePenaltyPerDay(Number(e.target.value))}
+                className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+              />
+            </div>
+            <div>
+              <label htmlFor="asg-late-cap" className="block text-sm font-medium text-fg">
+                Late penalty cap (%)
+              </label>
+              <input
+                id="asg-late-cap"
+                type="number"
+                min={0}
+                max={100}
+                value={latePenaltyCap}
+                onChange={(e) => setLatePenaltyCap(Number(e.target.value))}
                 className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
               />
             </div>
@@ -535,6 +554,7 @@ export function AssignmentWizard({
             deadline={deadline}
             maxMarks={maxMarks}
             latePenaltyPerDay={latePenaltyPerDay}
+            latePenaltyCap={latePenaltyCap}
             hardCutoffDays={hardCutoffDays}
             isGroup={isGroup}
             maxGroupSize={maxGroupSize}

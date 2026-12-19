@@ -124,7 +124,7 @@ export default function AssignmentOverviewPage({
               <dd className="font-medium text-fg">
                 {Number(assignment.late_penalty_per_day) === 0
                   ? 'No late penalty'
-                  : `${formatMarks(assignment.late_penalty_per_day)} marks/day`}
+                  : `${formatMarks(assignment.late_penalty_per_day)}% per day (cap ${formatMarks(assignment.late_penalty_cap)}%)`}
               </dd>
             </div>
             <div>
