@@ -14,13 +14,23 @@ from app.db.models import (
     UserRole,
 )
 from app.db.session import SessionLocal
+from app.security import hash_password
 
 
 def _get_or_create_user(db, *, email: str, name: str, role: UserRole, register_no: str | None = None) -> User:
     user = db.query(User).filter(User.email == email).first()
     if user:
+        if not user.password_hash:
+            user.password_hash = hash_password("testuser")
+            db.flush()
         return user
-    user = User(email=email, name=name, role=role, register_no=register_no)
+    user = User(
+        email=email,
+        name=name,
+        role=role,
+        register_no=register_no,
+        password_hash=hash_password("testuser"),
+    )
     db.add(user)
     db.flush()
     return user

@@ -20,6 +20,7 @@ export default function AdminUsersPage() {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'STUDENT' | 'FACULTY' | 'ADMIN'>('STUDENT');
+  const [password, setPassword] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [msg, setMsg] = useState<string | null>(null);
@@ -52,12 +53,18 @@ export default function AdminUsersPage() {
       return;
     }
     createUser.mutate(
-      { email: normalized, name: name.trim(), role, password: 'testuser' },
+      {
+        email: normalized,
+        name: name.trim(),
+        role,
+        ...(password.trim() ? { password: password.trim() } : {}),
+      },
       {
         onSuccess: () => {
           setEmail('');
           setName('');
-          setMsg('User added with temporary password "testuser".');
+          setPassword('');
+          setMsg('User added successfully.');
         },
         onError: (err) => setMsg(err instanceof Error ? err.message : 'Failed to add user.'),
       }
@@ -142,6 +149,19 @@ export default function AdminUsersPage() {
             <option value="FACULTY">Faculty</option>
             <option value="ADMIN">Admin</option>
           </select>
+        </div>
+        <div className="min-w-[160px]">
+          <label htmlFor="u-password" className="block text-sm font-medium text-fg mb-1">
+            Password (optional)
+          </label>
+          <input
+            id="u-password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Leave blank for SSO"
+            className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
+          />
         </div>
         <Button type="submit" disabled={createUser.isPending} className="h-10">
           <Plus className="h-4 w-4" aria-hidden="true" />

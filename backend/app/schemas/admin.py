@@ -12,6 +12,7 @@ class UserCreate(BaseModel):
     name: str
     role: UserRole
     register_no: str | None = None
+    password: str | None = None
 
 
 class UserUpdate(BaseModel):

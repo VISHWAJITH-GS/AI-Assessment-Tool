@@ -25,7 +25,7 @@ from app.schemas.admin import (
 )
 from app.schemas.auth import UserOut
 from app.schemas.common import PaginatedResponse
-from app.security import email_allowed, require_role
+from app.security import email_allowed, hash_password, require_role
 from app.services.audit import write_audit
 
 router = APIRouter(
@@ -72,7 +72,13 @@ def create_user(
             409,
             detail={"error": {"code": "DUPLICATE_EMAIL", "message": "User already exists."}},
         )
-    user = User(email=email, name=body.name.strip(), role=body.role, register_no=body.register_no)
+    user = User(
+        email=email,
+        name=body.name.strip(),
+        role=body.role,
+        register_no=body.register_no,
+        password_hash=hash_password(body.password) if body.password else None,
+    )
     db.add(user)
     db.flush()
     write_audit(
