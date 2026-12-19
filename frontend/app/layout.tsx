@@ -17,8 +17,19 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: 'TCE AI Assessment Tool',
-  description: 'AI-assisted assignment evaluation platform for Thiagarajar College of Engineering',
+  description: 'Assignment evaluation platform for Thiagarajar College of Engineering',
 };
+
+const THEME_INIT_SCRIPT = `
+try {
+  var saved = localStorage.getItem('tce-theme');
+  if (saved === 'dark') {
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.classList.remove('dark');
+  }
+} catch (e) {}
+`;
 
 export default function RootLayout({
   children,
@@ -27,6 +38,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${poppins.variable} ${inter.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-screen bg-bg text-fg font-body antialiased">
         <QueryProvider>{children}</QueryProvider>
       </body>

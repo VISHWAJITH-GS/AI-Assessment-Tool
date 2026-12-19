@@ -1,221 +1,197 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import {
-  BookOpen,
-  CheckSquare,
-  FileText,
-  GraduationCap,
-  LayoutDashboard,
-  Menu,
-  Shield,
-  Users,
-  X,
-} from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { GraduationCap, LogOut, Menu, X } from 'lucide-react';
+import { api } from '@/api';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import type { SubjectOut, UserOut, UserRole } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-export type DemoRole = 'faculty' | 'student' | 'admin';
-
-interface NavItem {
+interface NavLink {
   label: string;
   href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  exact?: boolean;
+  title?: string;
 }
 
-const NAV_BY_ROLE: Record<DemoRole, NavItem[]> = {
-  faculty: [
-    { label: 'Dashboard', href: '/faculty', icon: LayoutDashboard },
-    { label: 'New Assignment', href: '/faculty/assignments/new', icon: FileText },
-    { label: 'Review Queue', href: '/faculty/review', icon: CheckSquare },
-  ],
-  student: [
-    { label: 'My Courses', href: '/student', icon: BookOpen },
-    { label: 'Submissions', href: '/student/submissions', icon: FileText },
-    { label: 'Groups', href: '/student/groups', icon: Users },
-  ],
-  admin: [
-    { label: 'Users & CSV', href: '/admin', icon: Users },
-    { label: 'Subjects', href: '/admin/subjects', icon: BookOpen },
-    { label: 'Audit Log', href: '/admin/audit', icon: Shield },
-  ],
-};
+function getNavLinks(role: UserRole, subjects: SubjectOut[] = []): NavLink[] {
+  if (role === 'ADMIN') {
+    return [
+      { label: 'Users', href: '/admin', exact: true },
+      { label: 'Subjects', href: '/admin/subjects' },
+      { label: 'Audit log', href: '/admin/audit-log' },
+    ];
+  }
+  if (role === 'FACULTY') {
+    return [
+      { label: 'Assignments', href: '/faculty', exact: true },
+      { label: 'New assignment', href: '/faculty/assignments/new' },
+    ];
+  }
+  return [
+    { label: 'Dashboard', href: '/student', exact: true },
+    ...subjects.map((s) => ({
+      label: s.code,
+      href: `/student/subjects/${s.id}`,
+      title: s.name,
+    })),
+  ];
+}
+
+function homeForRole(role: UserRole): string {
+  if (role === 'ADMIN') return '/admin';
+  if (role === 'FACULTY') return '/faculty';
+  return '/student';
+}
 
 interface AppShellProps {
-  role: DemoRole;
-  userName?: string;
-  userEmail?: string;
+  role: UserRole;
+  user: UserOut;
+  subjects?: SubjectOut[];
+  onSignOut?: () => Promise<void> | void;
   children: React.ReactNode;
 }
 
-export function AppShell({
-  role,
-  userName = role === 'faculty'
-    ? 'Dr. Kavitha R.'
-    : role === 'student'
-      ? 'Arjun S. (22CS042)'
-      : 'Admin Office',
-  userEmail = role === 'faculty'
-    ? 'kavitha@tce.edu'
-    : role === 'student'
-      ? 'arjun22cs@tce.edu'
-      : 'admin@tce.edu',
-  children,
-}: AppShellProps) {
+export function AppShell({ role, user, subjects = [], onSignOut, children }: AppShellProps) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const navItems = NAV_BY_ROLE[role];
+  const router = useRouter();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    function onScroll() {
+      setScrolled(window.scrollY > 4);
+    }
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const links = getNavLinks(role, subjects);
+  const isActive = (link: NavLink) =>
+    link.exact ? pathname === link.href : pathname === link.href || pathname.startsWith(`${link.href}/`);
+
+  async function handleSignOut() {
+    if (onSignOut) {
+      await onSignOut();
+    } else {
+      await api.post('/auth/logout').catch(() => {});
+    }
+    router.replace('/login');
+  }
 
   return (
     <div className="min-h-screen bg-bg text-fg flex flex-col">
-      {/* TopBar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-surface px-4 lg:px-6">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            className="inline-flex items-center justify-center rounded-md p-2 text-fg hover:bg-bg lg:hidden"
-            aria-label="Toggle navigation"
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-fg"
+      >
+        Skip to main content
+      </a>
+
+      <header
+        className={cn(
+          'sticky top-0 z-30 border-b border-border bg-surface transition-shadow duration-150',
+          scrolled && 'shadow-sm'
+        )}
+      >
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-6 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen((v) => !v)}
+                aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-expanded={drawerOpen}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-bg text-fg md:hidden"
+              >
+                {drawerOpen ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
+              </button>
+              <Link href={homeForRole(role)} className="flex items-center gap-2.5 shrink-0">
+                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-fg">
+                  <GraduationCap className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="font-heading text-sm font-semibold text-fg whitespace-nowrap">
+                  TCE Assessment
+                </span>
+              </Link>
+            </div>
+
+            <nav aria-label={`${role.toLowerCase()} navigation`} className="hidden md:flex items-center gap-1 overflow-x-auto">
+              {links.map((link) => {
+                const active = isActive(link);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    title={link.title}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                      active
+                        ? 'bg-primary/10 text-primary'
+                        : 'text-muted-fg hover:bg-bg hover:text-fg'
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+            <div className="hidden lg:block text-right leading-tight px-2">
+              <span className="block text-sm font-medium text-fg">{user.name}</span>
+              <span className="block text-xs text-muted-fg">{user.email}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label="Sign out"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-bg px-3 text-sm font-medium text-fg transition-colors duration-150 hover:bg-surface"
+            >
+              <LogOut className="h-4 w-4 text-muted-fg" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
+        </div>
+
+        {drawerOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="border-t border-border bg-surface px-4 py-3 md:hidden space-y-1"
           >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-fg">
-              <GraduationCap className="h-5 w-5" aria-hidden="true" />
+            <div className="mb-2 border-b border-border pb-2 leading-tight">
+              <p className="text-sm font-medium text-fg">{user.name}</p>
+              <p className="text-xs text-muted-fg">{user.email}</p>
             </div>
-            <div className="leading-tight">
-              <span className="font-heading text-sm font-semibold text-fg block">
-                TCE Assessment
-              </span>
-              <span className="text-[11px] text-muted-fg block capitalize">
-                {role} Portal (Demo)
-              </span>
-            </div>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-1 rounded-md border border-border bg-bg p-0.5 text-xs">
-            <Link
-              href="/faculty"
-              className={cn(
-                'rounded px-2 py-1 font-medium transition-colors',
-                role === 'faculty' ? 'bg-surface text-fg shadow-sm' : 'text-muted-fg hover:text-fg'
-              )}
-            >
-              Faculty
-            </Link>
-            <Link
-              href="/student"
-              className={cn(
-                'rounded px-2 py-1 font-medium transition-colors',
-                role === 'student' ? 'bg-surface text-fg shadow-sm' : 'text-muted-fg hover:text-fg'
-              )}
-            >
-              Student
-            </Link>
-            <Link
-              href="/admin"
-              className={cn(
-                'rounded px-2 py-1 font-medium transition-colors',
-                role === 'admin' ? 'bg-surface text-fg shadow-sm' : 'text-muted-fg hover:text-fg'
-              )}
-            >
-              Admin
-            </Link>
-          </div>
-          <div className="hidden md:flex flex-col text-right leading-tight">
-            <span className="text-xs font-medium text-fg">{userName}</span>
-            <span className="text-[11px] text-muted-fg">{userEmail}</span>
-          </div>
-        </div>
-      </header>
-
-      <div className="flex flex-1">
-        {/* Sidebar (desktop) */}
-        <aside className="hidden w-60 shrink-0 border-r border-border bg-surface p-4 lg:block">
-          <nav className="space-y-1" aria-label="Sidebar navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
+            {links.map((link) => {
+              const active = isActive(link);
               return (
                 <Link
-                  key={item.href}
-                  href={item.href}
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setDrawerOpen(false)}
                   className={cn(
-                    'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                    active
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-muted-fg hover:bg-bg hover:text-fg'
+                    'block rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150',
+                    active ? 'bg-primary/10 text-primary' : 'text-muted-fg hover:bg-bg hover:text-fg'
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
+                  {link.title ? `${link.label} — ${link.title}` : link.label}
                 </Link>
               );
             })}
           </nav>
-        </aside>
+        )}
+      </header>
 
-        {/* Mobile Drawer */}
-        {mobileOpen ? (
-          <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div
-              className="fixed inset-0 bg-black/40"
-              onClick={() => setMobileOpen(false)}
-              aria-hidden="true"
-            />
-            <aside className="relative z-50 w-64 bg-surface p-4 shadow-lg">
-              <nav className="space-y-1" aria-label="Mobile navigation">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setMobileOpen(false)}
-                      className={cn(
-                        'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium',
-                        active
-                          ? 'bg-primary/10 text-primary'
-                          : 'text-muted-fg hover:bg-bg hover:text-fg'
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-            </aside>
-          </div>
-        ) : null}
-
-        {/* Main Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {children}
-        </main>
-      </div>
-    </div>
-  );
-}
-
-interface PageHeaderProps {
-  title: string;
-  description?: string;
-  action?: React.ReactNode;
-}
-
-export function PageHeader({ title, description, action }: PageHeaderProps) {
-  return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-fg">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted-fg">{description}</p> : null}
-      </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        {children}
+      </main>
     </div>
   );
 }

@@ -3,8 +3,8 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
-import { StudentTopBar } from '@/components/student/StudentTopBar';
-import { useMe } from '@/lib/queries/auth';
+import { AppShell } from '@/components/layout/AppShell';
+import { useLogout, useMe } from '@/lib/queries/auth';
 import { useMySubjects } from '@/lib/queries/student';
 import type { UserRole } from '@/lib/types';
 
@@ -18,6 +18,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
   const router = useRouter();
   const pathname = usePathname();
   const { data: user, isLoading, isError } = useMe();
+  const logout = useLogout();
   const isStudent = user?.role === 'STUDENT';
   const { data: subjects = [] } = useMySubjects(isStudent);
 
@@ -36,7 +37,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
   if (isLoading || !user || user.role !== 'STUDENT') {
     return (
       <div className="min-h-screen bg-bg text-fg">
-        <div className="h-16 bg-primary" />
+        <div className="h-14 border-b border-border bg-surface" />
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
           <CardSkeletonList count={3} />
         </div>
@@ -45,11 +46,13 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
   }
 
   return (
-    <div className="min-h-screen bg-bg text-fg flex flex-col">
-      <StudentTopBar user={user} subjects={subjects} />
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8 animate-fade-up">
-        {children}
-      </main>
-    </div>
+    <AppShell
+      role="STUDENT"
+      user={user}
+      subjects={subjects}
+      onSignOut={() => logout.mutateAsync()}
+    >
+      {children}
+    </AppShell>
   );
 }
