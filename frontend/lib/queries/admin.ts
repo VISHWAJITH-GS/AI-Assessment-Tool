@@ -20,12 +20,14 @@ export interface AdminSubjectOut {
 }
 
 export interface AdminAuditOut {
-  id: string;
+  id: number;
   actor_id?: string | null;
   action: string;
-  entity_type: string;
+  entity: string;
   entity_id?: string | null;
-  created_at: string;
+  before_json?: Record<string, unknown> | null;
+  after_json?: Record<string, unknown> | null;
+  at: string;
 }
 
 export function useAdminUsers() {

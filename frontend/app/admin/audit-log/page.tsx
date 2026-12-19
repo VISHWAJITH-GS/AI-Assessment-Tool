@@ -33,26 +33,26 @@ export default function AdminAuditLogPage() {
   }
 
   const logs = data?.items ?? [];
-  const entityTypes = ['ALL', ...Array.from(new Set(logs.map((l) => l.entity_type)))];
+  const entities = ['ALL', ...Array.from(new Set(logs.map((l) => l.entity)))];
   const filtered = logs.filter((l) => {
-    const matchesEntity = entityFilter === 'ALL' || l.entity_type === entityFilter;
+    const matchesEntity = entityFilter === 'ALL' || l.entity === entityFilter;
     const q = search.trim().toLowerCase();
     const matchesSearch =
       !q ||
       l.action.toLowerCase().includes(q) ||
-      l.entity_type.toLowerCase().includes(q) ||
+      l.entity.toLowerCase().includes(q) ||
       (l.entity_id ?? '').toLowerCase().includes(q);
     return matchesEntity && matchesSearch;
   });
 
   function exportCsv() {
-    const header = 'Action,Entity Type,Entity ID,Actor ID,Timestamp\n';
+    const header = 'Action,Entity,Entity ID,Actor ID,Timestamp\n';
     const rows = filtered
       .map(
         (r) =>
-          `"${humanizeAction(r.action)}","${r.entity_type}","${r.entity_id ?? ''}","${
+          `"${humanizeAction(r.action)}","${r.entity}","${r.entity_id ?? ''}","${
             r.actor_id ?? ''
-          }","${formatDateTime(r.created_at)}"`
+          }","${formatDateTime(r.at)}"`
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -95,7 +95,7 @@ export default function AdminAuditLogPage() {
           aria-label="Filter by entity type"
           className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-fg"
         >
-          {entityTypes.map((t) => (
+          {entities.map((t) => (
             <option key={t} value={t}>
               {t === 'ALL' ? 'All entities' : t}
             </option>
@@ -126,7 +126,7 @@ export default function AdminAuditLogPage() {
                     {row.actor_id ? row.actor_id.slice(0, 8) : 'System'}
                   </td>
                   <td className="px-4 py-3 text-sm text-fg">
-                    {row.entity_type}
+                    {row.entity}
                     {row.entity_id && (
                       <span className="ml-1.5 font-mono text-xs text-muted-fg">
                         #{row.entity_id.slice(0, 8)}
@@ -134,7 +134,7 @@ export default function AdminAuditLogPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-sm text-muted-fg whitespace-nowrap">
-                    {formatDateTime(row.created_at)}
+                    {formatDateTime(row.at)}
                   </td>
                 </tr>
               ))}
