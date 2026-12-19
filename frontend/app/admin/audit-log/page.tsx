@@ -5,7 +5,10 @@ import { Download, Search } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
+import { dataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Input, Select } from '@/components/ui/FormControls';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { formatDateTime } from '@/format';
 import { useAdminAuditLog } from '@/lib/queries/admin';
 
@@ -66,66 +69,64 @@ export default function AdminAuditLogPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-fg">Audit log</h1>
-          <p className="mt-1 text-sm text-muted-fg">{filtered.length} recorded events</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Export CSV
-        </Button>
-      </div>
+      <PageHeader
+        title="Audit log"
+        description={`${filtered.length} recorded events`}
+        actions={
+          <Button variant="outline" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export CSV
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-fg" />
-          <input
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-fg" aria-hidden="true" />
+          <Input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search action or entity..."
+            placeholder="Search action or entity"
             aria-label="Search audit log"
-            className="h-10 w-full rounded-md border border-border bg-surface pl-9 pr-3 text-sm text-fg"
+            className="pl-9"
           />
         </div>
-        <select
+        <Select
           value={entityFilter}
           onChange={(e) => setEntityFilter(e.target.value)}
-          aria-label="Filter by entity type"
-          className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-fg"
+          aria-label="Filter by entity"
+          className="w-44"
         >
           {entities.map((t) => (
             <option key={t} value={t}>
               {t === 'ALL' ? 'All entities' : t}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState title="No audit events" description="No matching events were found." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-bg text-xs text-muted-fg">
+        <div className={dataTable.wrapper}>
+          <table className={dataTable.table}>
+            <thead className={dataTable.thead}>
               <tr>
-                <th className="px-4 py-3 font-medium">Action</th>
-                <th className="px-4 py-3 font-medium">Actor</th>
-                <th className="px-4 py-3 font-medium">Entity</th>
-                <th className="px-4 py-3 font-medium">Timestamp</th>
+                <th scope="col" className={dataTable.th}>Action</th>
+                <th scope="col" className={dataTable.th}>Actor</th>
+                <th scope="col" className={dataTable.th}>Entity</th>
+                <th scope="col" className={dataTable.th}>Timestamp</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className={dataTable.tbody}>
               {filtered.map((row) => (
-                <tr key={row.id} className="hover:bg-bg/50">
-                  <td className="px-4 py-3 font-medium text-fg">
-                    {humanizeAction(row.action)}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-fg">
+                <tr key={row.id} className={dataTable.tr}>
+                  <td className={`${dataTable.td} font-medium`}>{humanizeAction(row.action)}</td>
+                  <td className={dataTable.tdMuted}>
                     {row.actor_id ? row.actor_id.slice(0, 8) : 'System'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-fg">
+                  <td className={dataTable.td}>
                     {row.entity}
                     {row.entity_id && (
                       <span className="ml-1.5 font-mono text-xs text-muted-fg">
@@ -133,7 +134,7 @@ export default function AdminAuditLogPage() {
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-muted-fg whitespace-nowrap">
+                  <td className={`${dataTable.tdMuted} whitespace-nowrap tabular-nums`}>
                     {formatDateTime(row.at)}
                   </td>
                 </tr>

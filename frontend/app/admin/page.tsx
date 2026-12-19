@@ -5,14 +5,12 @@ import { Plus, Search } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
+import { Card, CardBody } from '@/components/ui/Card';
+import { dataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Input, Label, Select } from '@/components/ui/FormControls';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAdminUsers, useCreateAdminUser } from '@/lib/queries/admin';
-
-const ROLE_BADGE: Record<string, string> = {
-  ADMIN: 'bg-primary/15 text-primary',
-  FACULTY: 'bg-secondary/15 text-secondary',
-  STUDENT: 'bg-accent/20 text-accent-fg',
-};
 
 export default function AdminUsersPage() {
   const { data, isLoading, isError, error, refetch } = useAdminUsers();
@@ -73,104 +71,93 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-fg">Users & roster</h1>
-          <p className="mt-1 text-sm text-muted-fg">{filtered.length} accounts shown</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <div className="relative w-56">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-fg" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search users..."
-              aria-label="Search users"
-              className="h-10 w-full rounded-md border border-border bg-surface pl-9 pr-3 text-sm text-fg"
-            />
+      <PageHeader
+        title="Users"
+        description={`${filtered.length} accounts shown`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <div className="relative w-56">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-fg" aria-hidden="true" />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search users"
+                aria-label="Search users"
+                className="pl-9"
+              />
+            </div>
+            <Select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              aria-label="Filter by role"
+              className="w-36"
+            >
+              <option value="ALL">All roles</option>
+              <option value="STUDENT">Student</option>
+              <option value="FACULTY">Faculty</option>
+              <option value="ADMIN">Admin</option>
+            </Select>
           </div>
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            aria-label="Filter by role"
-            className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-fg"
-          >
-            <option value="ALL">All roles</option>
-            <option value="STUDENT">Student</option>
-            <option value="FACULTY">Faculty</option>
-            <option value="ADMIN">Admin</option>
-          </select>
-        </div>
-      </div>
+        }
+      />
 
-      <form
-        onSubmit={handleAdd}
-        className="rounded-lg border border-border bg-surface p-4 flex flex-wrap items-end gap-3"
-      >
-        <div className="flex-1 min-w-[180px]">
-          <label htmlFor="u-name" className="block text-sm font-medium text-fg mb-1">
-            Name
-          </label>
-          <input
-            id="u-name"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Full name"
-            className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
-          />
-        </div>
-        <div className="flex-1 min-w-[200px]">
-          <label htmlFor="u-email" className="block text-sm font-medium text-fg mb-1">
-            Email
-          </label>
-          <input
-            id="u-email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@tce.edu"
-            className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
-          />
-        </div>
-        <div>
-          <label htmlFor="u-role" className="block text-sm font-medium text-fg mb-1">
-            Role
-          </label>
-          <select
-            id="u-role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as 'STUDENT' | 'FACULTY' | 'ADMIN')}
-            className="h-10 rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
-          >
-            <option value="STUDENT">Student</option>
-            <option value="FACULTY">Faculty</option>
-            <option value="ADMIN">Admin</option>
-          </select>
-        </div>
-        <div className="min-w-[160px]">
-          <label htmlFor="u-password" className="block text-sm font-medium text-fg mb-1">
-            Password (optional)
-          </label>
-          <input
-            id="u-password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Leave blank for SSO"
-            className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
-          />
-        </div>
-        <Button type="submit" disabled={createUser.isPending} className="h-10">
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add user
-        </Button>
-      </form>
+      <Card>
+        <CardBody className="p-5">
+          <form onSubmit={handleAdd} className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[180px]">
+              <Label htmlFor="u-name">Name</Label>
+              <Input
+                id="u-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Full name"
+              />
+            </div>
+            <div className="flex-1 min-w-[200px]">
+              <Label htmlFor="u-email">Email</Label>
+              <Input
+                id="u-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@tce.edu"
+              />
+            </div>
+            <div className="w-36">
+              <Label htmlFor="u-role">Role</Label>
+              <Select
+                id="u-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as 'STUDENT' | 'FACULTY' | 'ADMIN')}
+              >
+                <option value="STUDENT">Student</option>
+                <option value="FACULTY">Faculty</option>
+                <option value="ADMIN">Admin</option>
+              </Select>
+            </div>
+            <div className="w-44">
+              <Label htmlFor="u-password">Password (optional)</Label>
+              <Input
+                id="u-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Leave blank for SSO"
+              />
+            </div>
+            <Button type="submit" disabled={createUser.isPending} size="sm" className="h-9">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add user
+            </Button>
+          </form>
+        </CardBody>
+      </Card>
 
       {msg && (
-        <div className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm text-fg">
+        <div role="status" className="rounded-md border border-border bg-surface px-4 py-2 text-sm text-fg">
           {msg}
         </div>
       )}
@@ -178,34 +165,30 @@ export default function AdminUsersPage() {
       {filtered.length === 0 ? (
         <EmptyState title="No users found" description="Add a user above or clear filters." />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-bg text-xs text-muted-fg">
+        <div className={dataTable.wrapper}>
+          <table className={dataTable.table}>
+            <thead className={dataTable.thead}>
               <tr>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Email</th>
-                <th className="px-4 py-3 font-medium">Role</th>
-                <th className="px-4 py-3 font-medium">Status</th>
+                <th scope="col" className={dataTable.th}>Name</th>
+                <th scope="col" className={dataTable.th}>Email</th>
+                <th scope="col" className={dataTable.th}>Role</th>
+                <th scope="col" className={dataTable.th}>Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className={dataTable.tbody}>
               {filtered.map((u) => (
-                <tr key={u.id} className="hover:bg-bg/50">
-                  <td className="px-4 py-3 font-medium text-fg">{u.name}</td>
-                  <td className="px-4 py-3 text-muted-fg">{u.email}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        ROLE_BADGE[u.role] ?? 'bg-border text-fg'
-                      }`}
-                    >
+                <tr key={u.id} className={dataTable.tr}>
+                  <td className={`${dataTable.td} font-medium`}>{u.name}</td>
+                  <td className={dataTable.tdMuted}>{u.email}</td>
+                  <td className={dataTable.td}>
+                    <span className="inline-flex rounded-md border border-border bg-bg px-2 py-0.5 text-xs font-medium text-fg">
                       {u.role.charAt(0) + u.role.slice(1).toLowerCase()}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={dataTable.td}>
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        u.is_active ? 'bg-success/15 text-success' : 'bg-border text-muted-fg'
+                      className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${
+                        u.is_active ? 'bg-success text-success-fg' : 'bg-border text-fg'
                       }`}
                     >
                       {u.is_active ? 'Active' : 'Inactive'}
