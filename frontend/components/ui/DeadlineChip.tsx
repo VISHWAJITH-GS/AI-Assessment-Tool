@@ -12,7 +12,7 @@ export function DeadlineChip({ iso, className }: DeadlineChipProps) {
     return (
       <span
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1 text-[13px] font-medium text-muted-fg',
+          'inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2 py-0.5 text-xs font-medium text-muted-fg',
           className
         )}
       >
@@ -35,7 +35,7 @@ export function DeadlineChip({ iso, className }: DeadlineChipProps) {
     <span
       title={formatDateTime(iso)}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium tabular-nums',
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap',
         tone,
         className
       )}

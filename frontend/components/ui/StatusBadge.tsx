@@ -25,7 +25,7 @@ export function StatusBadge({ status, kind = 'assignment', className }: StatusBa
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-3 py-1 text-[13px] font-medium leading-none',
+        'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium leading-tight whitespace-nowrap',
         tone,
         className
       )}
