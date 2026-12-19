@@ -50,7 +50,7 @@ interface AppShellProps {
   role: UserRole;
   user: UserOut;
   subjects?: SubjectOut[];
-  onSignOut?: () => Promise<void> | void;
+  onSignOut?: () => Promise<unknown> | void;
   children: React.ReactNode;
 }
 
