@@ -1,14 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowUpDown, ChevronRight } from 'lucide-react';
+import { ArrowUpDown } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { AssignmentCard } from '@/components/student/AssignmentCard';
-import { SpotlightCard } from '@/components/student/SpotlightCard';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useMySubjects, useSubjectAssignments } from '@/lib/queries/student';
 import type { StudentAssignmentOut } from '@/lib/types';
 
@@ -59,40 +59,21 @@ export default function StudentSubjectPage() {
     });
 
   return (
-    <div className="space-y-7">
-      {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[15px] text-muted-fg">
-        <Link href="/student" className="font-medium text-primary hover:underline">
-          Dashboard
-        </Link>
-        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="font-medium text-fg truncate">
-          {subject ? `${subject.code} — ${subject.name}` : 'Subject'}
-        </span>
-      </nav>
+    <div className="space-y-6">
+      <PageHeader
+        title={subject ? subject.name : 'Subject assignments'}
+        description={
+          subject
+            ? `${subject.code}${subject.department ? ` · ${subject.department}` : ''}`
+            : 'Published assignments, deadlines, and released results.'
+        }
+        breadcrumb={[
+          { label: 'Dashboard', href: '/student' },
+          { label: subject ? subject.code : 'Subject' },
+        ]}
+      />
 
-      {/* Header */}
-      <SpotlightCard interactive={false} className="rounded-3xl p-7 sm:p-9">
-        <div className="flex flex-wrap items-center gap-3">
-          {subject ? (
-            <span className="rounded-lg bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-              {subject.code}
-            </span>
-          ) : null}
-          {subject?.department ? (
-            <span className="text-[15px] font-medium text-muted-fg">{subject.department}</span>
-          ) : null}
-        </div>
-        <h1 className="mt-3 font-heading text-[clamp(1.75rem,2.6vw,2.375rem)] font-semibold leading-tight text-secondary break-words">
-          {subject ? subject.name : 'Subject assignments'}
-        </h1>
-        <p className="mt-2.5 text-base sm:text-[17px] text-muted-fg max-w-2xl leading-relaxed">
-          View published assignments, deadlines, submission statuses, and officially released results.
-        </p>
-      </SpotlightCard>
-
-      {/* Filters & Sorting */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter assignments">
           {TABS.map((t) => (
             <button
@@ -101,10 +82,10 @@ export default function StudentSubjectPage() {
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`min-h-[44px] rounded-full border px-5 text-[15px] font-medium transition-all duration-150 ${
+              className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
                 tab === t.key
-                  ? 'border-primary bg-primary text-primary-fg shadow-sm'
-                  : 'border-border bg-surface text-muted-fg hover:text-fg hover:border-primary/40'
+                  ? 'border-primary bg-primary text-primary-fg'
+                  : 'border-border bg-surface text-muted-fg hover:text-fg'
               }`}
             >
               {t.label}
@@ -112,14 +93,15 @@ export default function StudentSubjectPage() {
           ))}
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => setSortOrder((prev) => (prev === 'ASC' ? 'DESC' : 'ASC'))}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-medium text-fg hover:bg-bg active:scale-[0.99] transition-all self-start sm:self-auto"
         >
-          <ArrowUpDown className="h-4 w-4 text-primary" aria-hidden="true" />
-          <span>Deadline: {sortOrder === 'ASC' ? 'Earliest first' : 'Latest first'}</span>
-        </button>
+          <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+          Deadline: {sortOrder === 'ASC' ? 'Earliest first' : 'Latest first'}
+        </Button>
       </div>
 
       {isLoading ? (
@@ -135,9 +117,9 @@ export default function StudentSubjectPage() {
           description="Try another filter or check back after your faculty publishes new work."
         />
       ) : (
-        <div className="space-y-4">
-          {filtered.map((assignment, idx) => (
-            <AssignmentCard key={assignment.id} assignment={assignment} index={idx} />
+        <div className="space-y-3">
+          {filtered.map((assignment) => (
+            <AssignmentCard key={assignment.id} assignment={assignment} />
           ))}
         </div>
       )}
