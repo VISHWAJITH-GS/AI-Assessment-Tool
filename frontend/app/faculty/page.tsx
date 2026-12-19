@@ -3,13 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
-import { ScrollReveal } from '@/components/animations/ScrollReveal';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
-import { SpotlightCard } from '@/components/student/SpotlightCard';
 import { Button } from '@/components/ui/Button';
+import { Card, CardBody, CardFooter } from '@/components/ui/Card';
 import { DeadlineChip } from '@/components/ui/DeadlineChip';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/FormControls';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatMarks, humanizeAssignmentType } from '@/format';
 import { useFacultyAssignments } from '@/lib/queries/faculty';
@@ -28,10 +29,7 @@ export default function FacultyDashboardPage() {
   const [search, setSearch] = useState('');
   const { data, isLoading, isError, error, refetch } = useFacultyAssignments();
 
-  if (isLoading) {
-    return <CardSkeletonList count={4} />;
-  }
-
+  if (isLoading) return <CardSkeletonList count={4} />;
   if (isError) {
     return (
       <ErrorState
@@ -51,20 +49,18 @@ export default function FacultyDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-fg">Assignments</h1>
-          <p className="mt-1 text-sm text-muted-fg">
-            Manage rubrics, monitor evaluation progress, and release marks.
-          </p>
-        </div>
-        <Link href="/faculty/assignments/new">
-          <Button>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Create assignment
-          </Button>
-        </Link>
-      </div>
+      <PageHeader
+        title="Assignments"
+        description="Manage rubrics, monitor evaluation progress, and release marks."
+        actions={
+          <Link href="/faculty/assignments/new">
+            <Button>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create assignment
+            </Button>
+          </Link>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -73,7 +69,7 @@ export default function FacultyDashboardPage() {
               key={f.id}
               type="button"
               onClick={() => setFilter(f.id)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
                 filter === f.id
                   ? 'border-primary bg-primary text-primary-fg'
                   : 'border-border bg-surface text-muted-fg hover:text-fg'
@@ -83,13 +79,13 @@ export default function FacultyDashboardPage() {
             </button>
           ))}
         </div>
-        <input
+        <Input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search assignments..."
+          placeholder="Search assignments"
           aria-label="Search assignments"
-          className="h-9 w-full sm:w-56 rounded-md border border-border bg-surface px-3 text-sm text-fg"
+          className="w-full sm:w-56"
         />
       </div>
 
@@ -100,37 +96,32 @@ export default function FacultyDashboardPage() {
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {items.map((asg, idx) => (
-            <ScrollReveal key={asg.id} delayMs={idx * 40}>
-              <Link href={`/faculty/assignments/${asg.id}`} className="block h-full">
-                <SpotlightCard className="p-5 flex flex-col justify-between gap-4 h-full hover:border-primary/50 transition-colors">
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="text-xs font-medium text-muted-fg">
-                        {humanizeAssignmentType(asg.type)} • Max {formatMarks(asg.max_marks)} marks
-                      </span>
-                      <StatusBadge status={asg.status} />
-                    </div>
-                    <h2 className="mt-1.5 font-heading text-base font-semibold text-fg">
-                      {asg.title}
-                    </h2>
-                    <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-fg">
-                      {asg.deadline &&
-                        asg.status !== 'EVALUATING' &&
-                        asg.status !== 'MARKS_RELEASED' && <DeadlineChip iso={asg.deadline} />}
-                      <span>{asg.is_group ? 'Group' : 'Individual'}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
+          {items.map((asg) => (
+            <Link key={asg.id} href={`/faculty/assignments/${asg.id}`} className="block h-full">
+              <Card className="h-full flex flex-col justify-between transition-colors duration-150 hover:border-primary/50">
+                <CardBody className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
                     <span className="text-xs text-muted-fg">
-                      {asg.status === 'MARKS_RELEASED' ? 'Results released' : 'Open workspace'}
+                      {humanizeAssignmentType(asg.type)} · Max {formatMarks(asg.max_marks)} marks
                     </span>
-                    <span className="font-medium text-primary">Open →</span>
+                    <StatusBadge status={asg.status} />
                   </div>
-                </SpotlightCard>
-              </Link>
-            </ScrollReveal>
+                  <h2 className="font-heading text-base font-semibold text-fg">{asg.title}</h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
+                    {asg.deadline &&
+                      asg.status !== 'EVALUATING' &&
+                      asg.status !== 'MARKS_RELEASED' && <DeadlineChip iso={asg.deadline} />}
+                    <span>{asg.is_group ? 'Group' : 'Individual'}</span>
+                  </div>
+                </CardBody>
+                <CardFooter className="text-xs">
+                  <span className="text-muted-fg">
+                    {asg.status === 'MARKS_RELEASED' ? 'Results released' : 'Open workspace'}
+                  </span>
+                  <span className="font-medium text-primary">Open</span>
+                </CardFooter>
+              </Card>
+            </Link>
           ))}
         </div>
       )}

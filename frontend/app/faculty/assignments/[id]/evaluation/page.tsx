@@ -6,7 +6,10 @@ import { CheckCheck, Play } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
+import { dataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatMarks } from '@/format';
 import {
@@ -39,69 +42,78 @@ export default function EvaluationDashboardPage({
     );
   }
 
+  const submittedCount = submissions.length;
+  const evaluatedCount = submissions.filter((s) => s.ai_total !== null && s.ai_total !== undefined).length;
+  const needsReviewCount = submissions.filter(
+    (s) => s.status === 'AI_EVALUATED' || s.status === 'NEEDS_MANUAL'
+  ).length;
+  const approvedCount = submissions.filter(
+    (s) => s.status === 'FACULTY_REVIEWED' || s.status === 'RELEASED'
+  ).length;
+
   return (
     <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="text-xs text-muted-fg">
-        <Link href="/faculty" className="hover:text-fg">
-          Assignments
-        </Link>
-        <span className="mx-2">/</span>
-        <Link href={`/faculty/assignments/${id}`} className="hover:text-fg">
-          {assignment?.title ?? 'Assignment'}
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-fg">Evaluation</span>
-      </nav>
+      <PageHeader
+        title="Evaluation dashboard"
+        description={`${submissions.length} submissions`}
+        breadcrumb={[
+          { label: 'Assignments', href: '/faculty' },
+          { label: assignment?.title ?? 'Assignment', href: `/faculty/assignments/${id}` },
+          { label: 'Evaluation' },
+        ]}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              disabled={startEval.isPending}
+              onClick={() =>
+                startEval.mutate(undefined, {
+                  onSuccess: (res) => {
+                    if (res.queued === 0 && res.marks.length === 0) {
+                      setBanner('No submissions to evaluate.');
+                    } else if (res.queued === 0) {
+                      setBanner(
+                        `All submissions are already evaluated (${res.marks.length} mark record(s)).`
+                      );
+                    } else {
+                      const failNote = res.failed > 0 ? `, ${res.failed} failed` : '';
+                      setBanner(
+                        `Evaluation complete: ${res.completed} evaluated${failNote}. ${res.marks.length} mark record(s) ready.`
+                      );
+                    }
+                  },
+                  onError: (e) => setBanner(e instanceof Error ? e.message : 'Failed to start.'),
+                })
+              }
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              {startEval.isPending ? 'Evaluating...' : 'Run evaluation'}
+            </Button>
+            <Button
+              disabled={bulkApprove.isPending}
+              onClick={() =>
+                bulkApprove.mutate(undefined, {
+                  onSuccess: () => setBanner('Approved unflagged submissions.'),
+                  onError: (e) => setBanner(e instanceof Error ? e.message : 'Failed to approve.'),
+                })
+              }
+            >
+              <CheckCheck className="h-4 w-4" aria-hidden="true" />
+              Approve unflagged
+            </Button>
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-fg">Evaluation dashboard</h1>
-          <p className="mt-1 text-sm text-muted-fg">{submissions.length} submissions</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={startEval.isPending}
-            onClick={() =>
-              startEval.mutate(undefined, {
-                onSuccess: (res) => {
-                  if (res.queued === 0 && res.marks.length === 0) {
-                    setBanner('No submissions to evaluate.');
-                  } else if (res.queued === 0) {
-                    setBanner(
-                      `All submissions are already evaluated (${res.marks.length} mark record(s)).`
-                    );
-                  } else {
-                    const failNote = res.failed > 0 ? `, ${res.failed} failed` : '';
-                    setBanner(
-                      `Evaluation complete: ${res.completed} evaluated${failNote}. ${res.marks.length} mark record(s) ready.`
-                    );
-                  }
-                },
-                onError: (e) => setBanner(e instanceof Error ? e.message : 'Failed to start.'),
-              })
-            }
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            {startEval.isPending ? 'Running evaluation...' : 'Run evaluation'}
-          </Button>
-          <Button
-            disabled={bulkApprove.isPending}
-            onClick={() =>
-              bulkApprove.mutate(undefined, {
-                onSuccess: () => setBanner('Approved unflagged submissions.'),
-                onError: (e) => setBanner(e instanceof Error ? e.message : 'Failed to approve.'),
-              })
-            }
-          >
-            <CheckCheck className="h-4 w-4" aria-hidden="true" />
-            Bulk approve
-          </Button>
-        </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatTile label="Submitted" value={submittedCount} />
+        <StatTile label="Evaluated" value={evaluatedCount} />
+        <StatTile label="Needs review" value={needsReviewCount} tone={needsReviewCount > 0 ? 'warning' : 'default'} />
+        <StatTile label="Approved" value={approvedCount} tone={approvedCount > 0 ? 'success' : 'default'} />
       </div>
 
       {banner && (
-        <div className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm text-fg">
+        <div role="status" className="rounded-md border border-border bg-surface px-4 py-2 text-sm text-fg">
           {banner}
         </div>
       )}
@@ -112,21 +124,21 @@ export default function EvaluationDashboardPage({
           description="Students have not submitted work for this assignment yet."
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-bg text-xs text-muted-fg">
+        <div className={dataTable.wrapper}>
+          <table className={dataTable.table}>
+            <thead className={dataTable.thead}>
               <tr>
-                <th className="px-4 py-3 font-medium">Student</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">AI total</th>
-                <th className="px-4 py-3 font-medium">Final total</th>
-                <th className="px-4 py-3 font-medium text-right">Action</th>
+                <th scope="col" className={dataTable.th}>Student</th>
+                <th scope="col" className={dataTable.th}>Status</th>
+                <th scope="col" className={dataTable.thNum}>AI total</th>
+                <th scope="col" className={dataTable.thNum}>Final total</th>
+                <th scope="col" className={dataTable.thNum}>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className={dataTable.tbody}>
               {submissions.map((sub) => (
-                <tr key={sub.id} className="hover:bg-bg/50">
-                  <td className="px-4 py-3">
+                <tr key={sub.id} className={dataTable.tr}>
+                  <td className={dataTable.td}>
                     <div className="font-medium text-fg">
                       {sub.student_name ?? (sub.student_id ? sub.student_id.slice(0, 8) : 'Group submission')}
                     </div>
@@ -134,19 +146,17 @@ export default function EvaluationDashboardPage({
                       <span className="text-xs text-muted-fg">{sub.register_no}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={dataTable.td}>
                     <StatusBadge kind="submission" status={sub.status as SubmissionStatus} />
                   </td>
-                  <td className="px-4 py-3 text-fg tabular-nums">{formatMarks(sub.ai_total)}</td>
-                  <td className="px-4 py-3 font-medium text-fg tabular-nums">
-                    {formatMarks(sub.final_total)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className={dataTable.tdNum}>{formatMarks(sub.ai_total)}</td>
+                  <td className={`${dataTable.tdNum} font-medium`}>{formatMarks(sub.final_total)}</td>
+                  <td className={dataTable.tdNum}>
                     <Link
                       href={`/faculty/assignments/${id}/submissions/${sub.id}`}
-                      className="text-xs font-medium text-primary hover:underline"
+                      className="text-sm font-medium text-primary hover:underline"
                     >
-                      Review →
+                      Review
                     </Link>
                   </td>
                 </tr>

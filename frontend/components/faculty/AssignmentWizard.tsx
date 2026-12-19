@@ -241,7 +241,7 @@ export function AssignmentWizard({
                 : 'border-border bg-surface text-muted-fg hover:text-fg'
             }`}
           >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full border border-current text-[11px]">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full border border-current text-xs">
               {idx < step ? <Check className="h-3 w-3" aria-hidden="true" /> : idx + 1}
             </span>
             {label}
