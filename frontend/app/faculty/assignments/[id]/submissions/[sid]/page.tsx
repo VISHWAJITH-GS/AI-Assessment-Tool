@@ -5,10 +5,13 @@ import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
+import { CriterionScoreCard } from '@/components/faculty/CriterionScoreCard';
+import { SubmissionMarksSummary } from '@/components/faculty/SubmissionMarksSummary';
 import { Button } from '@/components/ui/Button';
 import {
   useApproveSubmission,
   usePatchCriterionScore,
+  usePatchSubmissionMarks,
   useSubmissionDetail,
 } from '@/lib/queries/faculty';
 
@@ -20,6 +23,7 @@ export default function SubmissionReviewPage({
   const { id, sid } = use(params);
   const { data: sub, isLoading, isError, error, refetch } = useSubmissionDetail(sid);
   const patchScore = usePatchCriterionScore(sid);
+  const patchMarks = usePatchSubmissionMarks(sid);
   const approve = useApproveSubmission(id, sid);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -35,6 +39,11 @@ export default function SubmissionReviewPage({
 
   const scores = sub.evaluation?.scores ?? [];
   const markRow = sub.marks?.[0];
+  const ownerLabel = sub.student_id
+    ? `Student ${sub.student_id.slice(0, 8)}`
+    : sub.group_id
+      ? `Group ${sub.group_id.slice(0, 8)}`
+      : 'Group submission';
 
   return (
     <div className="space-y-6">
@@ -54,7 +63,7 @@ export default function SubmissionReviewPage({
         <div>
           <h1 className="font-heading text-2xl font-semibold text-fg">Submission review</h1>
           <p className="mt-1 text-xs text-muted-fg">
-            Status: {sub.status} • Attempt {sub.attempt_no}
+            {ownerLabel} • Status: {sub.status} • Attempt {sub.attempt_no}
           </p>
         </div>
         <Button
@@ -89,50 +98,30 @@ export default function SubmissionReviewPage({
 
         <section className="space-y-4">
           {scores.map((s) => (
-            <div
+            <CriterionScoreCard
               key={s.id}
-              className="rounded-lg border border-border bg-surface p-4 space-y-2"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-medium text-sm text-fg">{s.criterion_name}</h3>
-                <span className="text-xs text-muted-fg">Max {s.max_marks}</span>
-              </div>
-              <p className="text-xs text-muted-fg">{s.reason}</p>
-              <div className="flex items-center justify-between pt-2 border-t border-border text-xs">
-                <span className="text-muted-fg">
-                  AI marks: <strong className="text-fg">{s.ai_marks}</strong>
-                </span>
-                <div className="flex items-center gap-2">
-                  <label htmlFor={`score-${s.id}`} className="font-medium text-fg">
-                    Final
-                  </label>
-                  <input
-                    id={`score-${s.id}`}
-                    type="number"
-                    min={0}
-                    max={Number(s.max_marks)}
-                    defaultValue={Number(s.final_marks)}
-                    onBlur={(e) =>
-                      patchScore.mutate({ scoreId: s.id, final_marks: Number(e.target.value) })
-                    }
-                    className="w-20 rounded-md border border-border bg-bg px-2.5 py-1 text-sm text-fg"
-                  />
-                </div>
-              </div>
-            </div>
+              score={s}
+              onSaveFinal={(scoreId, final_marks) =>
+                patchScore.mutate({ scoreId, final_marks })
+              }
+            />
           ))}
 
           {markRow && (
-            <div className="rounded-lg border border-border bg-surface p-4 text-sm space-y-1">
-              <div className="flex justify-between text-muted-fg">
-                <span>Raw total</span>
-                <span>{markRow.raw_total}</span>
-              </div>
-              <div className="flex justify-between font-heading font-semibold text-fg pt-1 border-t border-border">
-                <span>Final total</span>
-                <span>{markRow.final_total}</span>
-              </div>
-            </div>
+            <SubmissionMarksSummary
+              markRow={markRow}
+              isSaving={patchMarks.isPending}
+              onSaveRemarks={(remarks) =>
+                patchMarks.mutate(
+                  { remarks },
+                  {
+                    onSuccess: () => setMsg('Remarks saved.'),
+                    onError: (e) =>
+                      setMsg(e instanceof Error ? e.message : 'Failed to save remarks.'),
+                  }
+                )
+              }
+            />
           )}
         </section>
       </div>

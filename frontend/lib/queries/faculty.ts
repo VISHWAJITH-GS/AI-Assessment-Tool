@@ -9,7 +9,7 @@ export interface FacultyAssignmentOut {
   id: string;
   subject_id: string;
   created_by: string;
-  type: 'WRITTEN' | 'REPORT' | 'GFORM' | 'CODING';
+  type: 'WRITTEN' | 'REPORT' | 'GFORM';
   title: string;
   instructions: string | null;
   core_idea: string | null;
@@ -65,23 +65,38 @@ export interface CriterionScoreOut {
   final_marks: string;
   reason: string;
   evidence: string | null;
-  confidence: string;
+  confidence: string | null;
   flagged: boolean;
+  edited_by: string | null;
+}
+
+export interface FacultySubmissionMarkOut {
+  id: string;
+  student_id: string;
+  raw_total: string;
+  penalty_percent: string;
+  final_total: string;
+  remarks: string | null;
+  released_at: string | null;
+  is_overridden: boolean;
 }
 
 export interface FacultySubmissionDetailOut {
   id: string;
   assignment_id: string;
-  student_id: string;
+  student_id: string | null;
+  group_id: string | null;
   attempt_no: number;
   status: string;
   submitted_at: string;
   is_late: boolean;
   hours_late: string;
+  file_path: string | null;
   extracted_text: string | null;
   extraction_quality: string | null;
   evaluation: {
     id: string;
+    rubric_version: number;
     status: string;
     provider: string;
     model: string;
@@ -90,13 +105,7 @@ export interface FacultySubmissionDetailOut {
     error: string | null;
     scores: CriterionScoreOut[];
   } | null;
-  marks: {
-    id: string;
-    raw_total: string;
-    penalty_percent: string;
-    final_total: string;
-    released_at: string | null;
-  }[];
+  marks: FacultySubmissionMarkOut[];
 }
 
 export function useFacultySubjects() {
@@ -219,6 +228,15 @@ export function usePatchCriterionScore(sid: string) {
   return useMutation({
     mutationFn: ({ scoreId, final_marks }: { scoreId: string; final_marks: number }) =>
       api.patch(`/criterion-scores/${scoreId}`, { final_marks }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['faculty', 'submissions', sid] }),
+  });
+}
+
+export function usePatchSubmissionMarks(sid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { remarks?: string | null }) =>
+      api.patch<FacultySubmissionMarkOut[]>(`/submissions/${sid}/marks`, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['faculty', 'submissions', sid] }),
   });
 }
