@@ -28,9 +28,10 @@ export default function ReleaseMarksPage({
     );
   }
 
-  const total = summary.total_submissions ?? 0;
-  const approved = summary.approved_count ?? 0;
-  const unreviewed = summary.unreviewed_count ?? 0;
+  const total = summary.total ?? 0;
+  const reviewed = summary.reviewed ?? 0;
+  const unreviewed = summary.unreviewed ?? 0;
+  const flagged = summary.flagged ?? 0;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -48,18 +49,22 @@ export default function ReleaseMarksPage({
 
       <h1 className="font-heading text-2xl font-semibold text-fg">Release marks</h1>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-lg border border-border bg-surface p-5">
           <span className="text-xs text-muted-fg block">Total submissions</span>
           <span className="mt-1 block font-heading text-2xl font-semibold text-fg">{total}</span>
         </div>
         <div className="rounded-lg border border-border bg-surface p-5">
-          <span className="text-xs text-muted-fg block">Approved</span>
-          <span className="mt-1 block font-heading text-2xl font-semibold text-success">{approved}</span>
+          <span className="text-xs text-muted-fg block">Reviewed</span>
+          <span className="mt-1 block font-heading text-2xl font-semibold text-success">{reviewed}</span>
         </div>
         <div className="rounded-lg border border-border bg-surface p-5">
           <span className="text-xs text-muted-fg block">Unreviewed</span>
           <span className="mt-1 block font-heading text-2xl font-semibold text-warning">{unreviewed}</span>
+        </div>
+        <div className="rounded-lg border border-border bg-surface p-5">
+          <span className="text-xs text-muted-fg block">Flagged</span>
+          <span className="mt-1 block font-heading text-2xl font-semibold text-danger">{flagged}</span>
         </div>
       </div>
 

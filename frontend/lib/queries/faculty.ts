@@ -272,13 +272,18 @@ export function useStartEvaluation(assignmentId: string) {
   });
 }
 
+export interface ReleaseSummaryOut {
+  total: number;
+  reviewed: number;
+  unreviewed: number;
+  flagged: number;
+}
+
 export function useReleaseSummary(assignmentId: string) {
   return useQuery({
     queryKey: ['faculty', 'assignments', assignmentId, 'release-summary'],
     queryFn: () =>
-      api.get<{ total_submissions: number; approved_count: number; unreviewed_count: number }>(
-        `/assignments/${assignmentId}/release-summary`
-      ),
+      api.get<ReleaseSummaryOut>(`/assignments/${assignmentId}/release-summary`),
     enabled: Boolean(assignmentId),
   });
 }
