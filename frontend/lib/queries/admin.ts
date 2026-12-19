@@ -16,7 +16,7 @@ export interface AdminSubjectOut {
   id: string;
   code: string;
   name: string;
-  semester?: string | null;
+  department?: string | null;
 }
 
 export interface AdminAuditOut {
@@ -56,7 +56,7 @@ export function useAdminSubjects() {
 export function useCreateAdminSubject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { code: string; name: string }) =>
+    mutationFn: (body: { code: string; name: string; department?: string | null }) =>
       api.post<AdminSubjectOut>('/admin/subjects', body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'subjects'] }),
   });

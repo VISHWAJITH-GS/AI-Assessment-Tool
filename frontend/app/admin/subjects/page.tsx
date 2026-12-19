@@ -13,6 +13,7 @@ export default function AdminSubjectsPage() {
   const createSubject = useCreateAdminSubject();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [department, setDepartment] = useState('');
   const [search, setSearch] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -36,11 +37,16 @@ export default function AdminSubjectsPage() {
     e.preventDefault();
     setMsg(null);
     createSubject.mutate(
-      { code: code.trim().toUpperCase(), name: name.trim() },
+      {
+        code: code.trim().toUpperCase(),
+        name: name.trim(),
+        ...(department.trim() ? { department: department.trim() } : {}),
+      },
       {
         onSuccess: () => {
           setCode('');
           setName('');
+          setDepartment('');
           setMsg('Subject created successfully.');
         },
         onError: (err) => setMsg(err instanceof Error ? err.message : 'Failed to create subject.'),
@@ -98,6 +104,18 @@ export default function AdminSubjectsPage() {
             className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
           />
         </div>
+        <div className="w-40">
+          <label htmlFor="s-dept" className="block text-sm font-medium text-fg mb-1">
+            Department
+          </label>
+          <input
+            id="s-dept"
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+            placeholder="e.g. CSE"
+            className="h-10 w-full rounded-md border border-muted-fg/40 bg-bg px-3 text-sm text-fg"
+          />
+        </div>
         <Button type="submit" disabled={createSubject.isPending} className="h-10">
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add subject
@@ -119,6 +137,7 @@ export default function AdminSubjectsPage() {
               <tr>
                 <th className="px-4 py-3 font-medium">Code</th>
                 <th className="px-4 py-3 font-medium">Name</th>
+                <th className="px-4 py-3 font-medium">Department</th>
                 <th className="px-4 py-3 font-medium text-right">Reference ID</th>
               </tr>
             </thead>
@@ -127,6 +146,7 @@ export default function AdminSubjectsPage() {
                 <tr key={s.id} className="hover:bg-bg/50">
                   <td className="px-4 py-3 font-mono text-sm text-fg">{s.code}</td>
                   <td className="px-4 py-3 text-sm font-medium text-fg">{s.name}</td>
+                  <td className="px-4 py-3 text-sm text-muted-fg">{s.department || '—'}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
