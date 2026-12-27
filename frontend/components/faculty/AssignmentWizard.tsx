@@ -74,7 +74,7 @@ export function AssignmentWizard({
   const [coreIdea, setCoreIdea] = useState(initial?.core_idea ?? '');
 
   const [deadline, setDeadline] = useState(() => toLocalDateTimeInput(initial?.deadline));
-  const [maxMarks, setMaxMarks] = useState(initial ? Number(initial.max_marks) : 25);
+  const [maxMarks, setMaxMarks] = useState(initial ? Number(initial.max_marks) : 40);
   const [isGroup, setIsGroup] = useState(initial?.is_group ?? false);
   const [maxGroupSize, setMaxGroupSize] = useState(initial?.max_group_size ?? 3);
   const [latePenaltyPerDay, setLatePenaltyPerDay] = useState(
@@ -92,8 +92,8 @@ export function AssignmentWizard({
           maxMarks: Number(c.max_marks),
         }))
       : [
-          { id: 'c-1', name: 'Core concepts & accuracy', maxMarks: 15 },
-          { id: 'c-2', name: 'Clarity & structure', maxMarks: 10 },
+          { id: 'c-1', name: 'Core concepts & accuracy', maxMarks: 25 },
+          { id: 'c-2', name: 'Clarity & structure', maxMarks: 15 },
         ]
   );
 

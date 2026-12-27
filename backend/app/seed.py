@@ -120,7 +120,7 @@ def seed() -> None:
                 title="Case Study: Sorting Algorithms",
                 instructions="Compare Merge Sort and Quick Sort on time complexity, space complexity, and stability.",
                 core_idea="Explain O(n log n) average cases, O(n^2) Quick Sort worst case, O(n) auxiliary space for Merge Sort, and stability.",
-                max_marks=Decimal("25.00"),
+                max_marks=Decimal("40.00"),
                 deadline=datetime.now(timezone.utc) + timedelta(days=7),
                 status=AssignmentStatus.PUBLISHED,
                 late_penalty_per_day=Decimal("5.00"),
@@ -136,21 +136,21 @@ def seed() -> None:
                         position=1,
                         name="Complexity Analysis",
                         description="Accurate best, average, and worst-case time & space analysis.",
-                        max_marks=Decimal("10.00"),
+                        max_marks=Decimal("15.00"),
                     ),
                     RubricCriterion(
                         assignment_id=a.id,
                         position=2,
                         name="Trade-offs & Stability",
                         description="Clear comparison of stability, in-place behavior, and practical use cases.",
-                        max_marks=Decimal("10.00"),
+                        max_marks=Decimal("15.00"),
                     ),
                     RubricCriterion(
                         assignment_id=a.id,
                         position=3,
                         name="Clarity & Structure",
                         description="Well-organized explanation with concrete examples.",
-                        max_marks=Decimal("5.00"),
+                        max_marks=Decimal("10.00"),
                     ),
                 ]
             )

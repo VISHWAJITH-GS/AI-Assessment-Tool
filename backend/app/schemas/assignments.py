@@ -47,7 +47,7 @@ class AssignmentCreate(BaseModel):
     title: str
     instructions: str | None = None
     core_idea: str | None = None
-    max_marks: Decimal
+    max_marks: Decimal = Decimal("40")
     deadline: datetime | None = None
     is_group: bool = False
     max_group_size: int | None = None
