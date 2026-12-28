@@ -11,7 +11,9 @@
 | `/admin/users/upload` | Admin | A3 CSV upload | |
 | `/admin/subjects` | Admin | A4 Subjects and mappings | |
 | `/admin/audit-log` | Admin | A5 Audit log | |
-| `/faculty` | Faculty | F1 Dashboard | |
+| `/faculty` | Faculty | F1 Dashboard | Uses `GET /faculty/dashboard` |
+| `/faculty/courses` | Faculty | F7 Courses | List and create taught courses |
+| `/faculty/courses/[id]` | Faculty | F8 Course detail & roster | Enrolled students and `.xlsx` roster import |
 | `/faculty/assignments/new` | Faculty | F2 Wizard | Creates a draft on first step |
 | `/faculty/assignments/[id]` | Faculty | Assignment overview | Status, actions, counts |
 | `/faculty/assignments/[id]/edit` | Faculty | F2 Wizard (edit) | Same wizard, prefilled |
@@ -28,7 +30,7 @@
 
 **Admin sidebar:** Dashboard, Users, Subjects, Audit log.
 
-**Faculty sidebar:** Dashboard, then one entry per subject taught. Inside a subject: list of assignments with status filter. Primary action in page header: "Create assignment".
+**Faculty sidebar:** Dashboard, Courses, Assignments, Create assignment, My profile. Primary action in page header: "Create assignment".
 
 **Student top bar:** Product name on the left, subject tabs in the middle (horizontal scroll on mobile), user menu on the right. Dashboard is the home link.
 

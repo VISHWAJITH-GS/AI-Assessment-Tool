@@ -60,3 +60,22 @@ def test_check_deadlines_commits_before_dispatching_celery():
 
     assert queued == 1
     assert events == ["commit", f"delay:{fake_eval_id}"]
+
+
+def test_run_evaluation_atomic_claim_skips_already_running():
+    ev_id = uuid.uuid4()
+    mock_db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.update.return_value = 0  # already claimed by another worker
+    mock_db.query.return_value = q
+
+    with (
+        patch.object(tasks, "SessionLocal", return_value=mock_db),
+        patch.object(tasks, "evaluate_text") as mock_eval,
+    ):
+        result = tasks.run_evaluation(ev_id)
+
+    assert result == "SKIPPED"
+    mock_db.rollback.assert_called_once()
+    mock_eval.assert_not_called()

@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQueries } from '@tanstack/react-query';
 import {
   ArrowRight,
   ClipboardCheck,
@@ -14,14 +13,12 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { api } from '@/api';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import {
   FacultyInsightsPanel,
   FacultyQuickActions,
   FacultyRecentActivity,
-  type FacultyActivityItem,
 } from '@/components/faculty/FacultyOverviewPanels';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -33,10 +30,8 @@ import { formatMarks, humanizeAssignmentType } from '@/format';
 import { useMe } from '@/lib/queries/auth';
 import {
   useDeleteAssignment,
-  useFacultyAssignments,
-  useFacultySubjects,
+  useFacultyDashboard,
   type FacultyAssignmentOut,
-  type FacultySubmissionListItem,
 } from '@/lib/queries/faculty';
 
 const FILTERS = [
@@ -54,14 +49,6 @@ function isValidFilter(val: string | null): val is FilterId {
   return FILTERS.some((f) => f.id === val);
 }
 
-const PENDING_SUBMISSION_STATUSES = new Set([
-  'SUBMITTED',
-  'EVALUATING',
-  'AI_EVALUATED',
-  'NEEDS_MANUAL',
-  'EVAL_FAILED',
-]);
-
 function FacultyDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -74,34 +61,16 @@ function FacultyDashboardContent() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const { data: me } = useMe();
-  const { data: subjects = [] } = useFacultySubjects();
-  const { data, isLoading, isError, error, refetch } = useFacultyAssignments();
+  const { data, isLoading, isError, error, refetch } = useFacultyDashboard();
   const deleteAssignment = useDeleteAssignment();
 
   useEffect(() => {
     setFilter(isValidFilter(statusParam) ? statusParam : 'ALL');
   }, [statusParam]);
 
-  const all = data?.items ?? [];
-  const assignmentsWithSubmissions = all.filter(
-    (a) => a.status !== 'DRAFT' && a.status !== 'SAVED'
-  );
-
-  const submissionQueries = useQueries({
-    queries: assignmentsWithSubmissions.map((assignment) => ({
-      queryKey: ['faculty', 'assignments', assignment.id, 'submissions'],
-      queryFn: () =>
-        api.get<FacultySubmissionListItem[]>(`/assignments/${assignment.id}/submissions`),
-      enabled: Boolean(assignment.id),
-      retry: false,
-    })),
-  });
-
+  const all = data?.assignments ?? [];
+  const subjects = data?.subjects ?? [];
   const subjectById = new Map(subjects.map((s) => [s.id, s]));
-  const submissionsByAssignment = new Map<string, FacultySubmissionListItem[]>();
-  assignmentsWithSubmissions.forEach((assignment, idx) => {
-    submissionsByAssignment.set(assignment.id, submissionQueries[idx]?.data ?? []);
-  });
 
   function handleFilterSelect(next: FilterId) {
     setFilter(next);
@@ -112,50 +81,32 @@ function FacultyDashboardContent() {
     return <CardSkeletonList count={4} />;
   }
 
-  if (isError) {
+  if (isError || !data) {
     return (
       <ErrorState
-        message={error instanceof Error ? error.message : 'Unable to load assignments.'}
+        message={error instanceof Error ? error.message : 'Unable to load dashboard.'}
         onRetry={() => refetch()}
       />
     );
   }
 
-  const allSubmissions = Array.from(submissionsByAssignment.values()).flat();
-  const totalSubmissions = allSubmissions.length;
-  const pendingEvaluations = allSubmissions.filter((s) =>
-    PENDING_SUBMISSION_STATUSES.has(s.status)
+  const stats = data.stats;
+  const liveAssignmentsCount = all.filter(
+    (a) => a.status !== 'DRAFT' && a.status !== 'SAVED'
   ).length;
-  const flaggedTotal = allSubmissions.reduce(
-    (sum, s) => sum + (s.flagged_count ?? 0),
-    0
-  );
-  const activeAssignmentsCount = all.filter(
-    (a) => a.status === 'PUBLISHED' || a.status === 'CLOSED' || a.status === 'EVALUATING'
-  ).length;
-  const readyToReleaseCount = all.filter((a) => a.status === 'EVALUATED').length;
-  const releasedCount = all.filter((a) => a.status === 'MARKS_RELEASED').length;
+  const totalSubmissions = stats.total_submissions;
+  const pendingEvaluations = stats.pending_evaluations;
+  const flaggedTotal = stats.flagged_criteria;
+  const activeAssignmentsCount = stats.active_assignments;
+  const readyToReleaseCount = stats.ready_to_release;
+  const releasedCount = stats.released_assignments;
 
-  const recentActivity: FacultyActivityItem[] = assignmentsWithSubmissions
-    .flatMap((assignment) =>
-      (submissionsByAssignment.get(assignment.id) ?? []).map((submission) => ({
-        submission,
-        assignment,
-      }))
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.submission.submitted_at).getTime() -
-        new Date(a.submission.submitted_at).getTime()
-    );
+  const recentActivity = data.recent_activity;
 
   const reviewCandidate =
-    assignmentsWithSubmissions.find((a) => {
-      const subs = submissionsByAssignment.get(a.id) ?? [];
-      return subs.some((s) => PENDING_SUBMISSION_STATUSES.has(s.status));
-    }) ??
-    assignmentsWithSubmissions.find((a) => a.status === 'EVALUATED') ??
-    assignmentsWithSubmissions[0];
+    all.find((a) => a.pending_count > 0) ??
+    all.find((a) => a.status === 'EVALUATED') ??
+    all.find((a) => a.status !== 'DRAFT' && a.status !== 'SAVED');
 
   const items = all.filter((a) => {
     const matchesStatus = filter === 'ALL' || a.status === filter;
@@ -224,7 +175,7 @@ function FacultyDashboardContent() {
         <StatCard
           label="Submissions received"
           value={totalSubmissions}
-          helper={`Across ${assignmentsWithSubmissions.length} live ${assignmentsWithSubmissions.length === 1 ? 'assignment' : 'assignments'}`}
+          helper={`Across ${liveAssignmentsCount} live ${liveAssignmentsCount === 1 ? 'assignment' : 'assignments'}`}
           icon={Inbox}
           tone="primary"
         />
@@ -350,11 +301,9 @@ function FacultyDashboardContent() {
                 <tbody className="divide-y divide-border">
                   {items.map((asg) => {
                     const subject = subjectById.get(asg.subject_id);
-                    const subs = submissionsByAssignment.get(asg.id);
-                    const subCount = subs ? subs.length : null;
-                    const pendingCount = subs
-                      ? subs.filter((s) => PENDING_SUBMISSION_STATUSES.has(s.status)).length
-                      : 0;
+                    const isLive = asg.status !== 'DRAFT' && asg.status !== 'SAVED';
+                    const subCount = isLive ? asg.submission_count : null;
+                    const pendingCount = asg.pending_count;
 
                     return (
                       <tr key={asg.id} className="transition-colors hover:bg-bg/50">
@@ -440,8 +389,8 @@ function FacultyDashboardContent() {
 
         <div className="min-w-0 space-y-6">
           <FacultyQuickActions reviewAssignmentId={reviewCandidate?.id} />
-          <FacultyInsightsPanel assignments={all} submissions={allSubmissions} />
-          <FacultyRecentActivity activity={recentActivity} />
+          <FacultyInsightsPanel assignments={all} stats={stats} />
+          <FacultyRecentActivity activity={recentActivity} totalSubmissions={totalSubmissions} />
         </div>
       </div>
 

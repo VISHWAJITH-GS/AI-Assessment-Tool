@@ -54,9 +54,11 @@ export interface StudentResult {
 | A3 CSV upload | none | `POST /admin/users/bulk` |
 | A4 Subjects | `GET /admin/subjects` | `POST /admin/subjects`, `PUT /admin/subjects/{id}/faculty`, `PUT /admin/subjects/{id}/students` |
 | A5 Audit log | `GET /admin/audit-log` | none |
-| F1 Dashboard | `GET /assignments` | none |
+| F1 Dashboard | `GET /faculty/dashboard` | `DELETE /assignments/{id}` |
+| F7 Courses | `GET /faculty/courses` | `POST /faculty/courses` |
+| F8 Course detail | `GET /faculty/courses/{id}` | `POST /faculty/courses/{id}/students/import` |
 | F2 Wizard | `GET /assignments/{id}` | `POST /assignments`, `PUT /assignments/{id}`, `PUT /assignments/{id}/rubric`, `POST /assignments/{id}/samples`, `DELETE /assignments/{id}/samples/{sid}`, `POST /assignments/{id}/save`, `POST /assignments/{id}/publish`, `POST /assignments/{id}/gform/link` |
-| F4 Evaluation | `GET /assignments/{id}/submissions` | `POST /assignments/{id}/approve-unflagged`, `POST /submissions/{id}/re-evaluate` |
+| F4 Evaluation | `GET /assignments/{id}/submissions` | `POST /internal/assignments/{id}/start-evaluation`, `POST /assignments/{id}/approve-unflagged`, `POST /submissions/{id}/re-evaluate` |
 | F5 Review | `GET /submissions/{id}` | `PATCH /criterion-scores/{id}`, `PATCH /submissions/{id}/marks`, `POST /submissions/{id}/approve`, `POST /submissions/{id}/re-evaluate` |
 | F6 Release | `GET /assignments/{id}/release-summary` | `POST /assignments/{id}/release` |
 | S1, S2 | `GET /me/subjects`, `GET /subjects/{id}/assignments` | none |

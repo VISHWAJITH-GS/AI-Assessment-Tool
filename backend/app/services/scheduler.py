@@ -19,6 +19,17 @@ from app.services.state import InvalidTransition, transition
 
 def queue_submission_evaluation(db: Session, sub: Submission, assignment: Assignment) -> Evaluation | None:
     """Idempotently create a QUEUED Evaluation row for (submission_id, rubric_version)."""
+    if sub.status == SubmissionStatus.RELEASED:
+        raise HTTPException(
+            409,
+            detail={
+                "error": {
+                    "code": "STATE_CONFLICT",
+                    "message": "Cannot evaluate or re-evaluate a released submission.",
+                }
+            },
+        )
+
     existing = (
         db.query(Evaluation)
         .filter(

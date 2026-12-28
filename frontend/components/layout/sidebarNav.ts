@@ -77,6 +77,13 @@ const FACULTY_NAV: SidebarNavItem[] = [
     isActive: (p, q) => p === '/faculty' && q.get('status') === null,
   },
   {
+    id: 'faculty-courses',
+    label: 'Courses',
+    href: '/faculty/courses',
+    icon: BookOpen,
+    isActive: (p) => p.startsWith('/faculty/courses'),
+  },
+  {
     id: 'faculty-assignments',
     label: 'Assignments',
     href: '/faculty?status=ALL',

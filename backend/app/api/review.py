@@ -4,15 +4,15 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
-
-from app.evaluation.errors import EvaluationError
 
 logger = logging.getLogger("app.api.review")
 
 from app.db.models import (
     Assignment,
     CriterionScore,
+    EvalStatus,
     Evaluation,
     Group,
     GroupMember,
@@ -37,7 +37,7 @@ from app.services import marks as marks_svc
 from app.services import scheduler as sched_svc
 from app.services.permissions import teaches_subject
 from app.storage.base import Storage
-from app.workers.tasks import run_evaluation
+from app.workers.tasks import evaluate_submission
 
 router = APIRouter(tags=["review"])
 
@@ -51,18 +51,6 @@ def _check_faculty_assignment(db: Session, assignment_id: uuid.UUID, user: dict)
     return assignment
 
 
-def _submission_owner_label(db: Session, sub: Submission) -> tuple[str | None, str | None]:
-    if sub.student_id is not None:
-        student = db.query(User).filter(User.id == sub.student_id).first()
-        if student:
-            return student.name, student.register_no
-    if sub.group_id is not None:
-        group = db.query(Group).filter(Group.id == sub.group_id).first()
-        if group:
-            return group.name, None
-    return None, None
-
-
 @router.get("/assignments/{assignment_id}/submissions", response_model=list[SubmissionListItem])
 def list_assignment_submissions(
     assignment_id: uuid.UUID,
@@ -73,28 +61,75 @@ def list_assignment_submissions(
     subs = (
         db.query(Submission)
         .filter(Submission.assignment_id == assignment_id, Submission.is_latest.is_(True))
-        .order_by(Submission.submitted_at.desc())
+        .order_by(Submission.submitted_at.desc(), Submission.id.desc())
         .all()
     )
+    if not subs:
+        return []
+
+    sub_ids = [s.id for s in subs]
+    student_ids = {s.student_id for s in subs if s.student_id is not None}
+    group_ids = {s.group_id for s in subs if s.group_id is not None}
+
+    students_by_id = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(student_ids)).all()}
+        if student_ids
+        else {}
+    )
+    groups_by_id = (
+        {g.id: g for g in db.query(Group).filter(Group.id.in_(group_ids)).all()}
+        if group_ids
+        else {}
+    )
+
+    eval_rows = (
+        db.query(Evaluation)
+        .filter(Evaluation.submission_id.in_(sub_ids))
+        .order_by(Evaluation.created_at.desc())
+        .all()
+    )
+    latest_eval_by_sub: dict[uuid.UUID, Evaluation] = {}
+    for ev in eval_rows:
+        if ev.submission_id not in latest_eval_by_sub:
+            latest_eval_by_sub[ev.submission_id] = ev
+
+    latest_eval_ids = [ev.id for ev in latest_eval_by_sub.values()]
+    flagged_by_eval: dict[uuid.UUID, int] = {}
+    if latest_eval_ids:
+        flag_rows = (
+            db.query(CriterionScore.evaluation_id, func.count(CriterionScore.id))
+            .filter(
+                CriterionScore.evaluation_id.in_(latest_eval_ids),
+                CriterionScore.flagged.is_(True),
+            )
+            .group_by(CriterionScore.evaluation_id)
+            .all()
+        )
+        flagged_by_eval = {ev_id: int(cnt) for ev_id, cnt in flag_rows}
+
+    mark_rows = db.query(Mark).filter(Mark.submission_id.in_(sub_ids)).all()
+    mark_by_sub: dict[uuid.UUID, Mark] = {}
+    for m in mark_rows:
+        if m.submission_id not in mark_by_sub:
+            mark_by_sub[m.submission_id] = m
+
     out: list[SubmissionListItem] = []
     for sub in subs:
-        ev = (
-            db.query(Evaluation)
-            .filter(Evaluation.submission_id == sub.id)
-            .order_by(Evaluation.created_at.desc())
-            .first()
-        )
-        flagged_count = 0
-        if ev:
-            flagged_count = (
-                db.query(CriterionScore)
-                .filter(CriterionScore.evaluation_id == ev.id, CriterionScore.flagged.is_(True))
-                .count()
-            )
-        marks = db.query(Mark).filter(Mark.submission_id == sub.id).all()
-        final_total = marks[0].final_total if marks else None
-        student_name, register_no = _submission_owner_label(db, sub)
+        ev = latest_eval_by_sub.get(sub.id)
+        flagged_count = flagged_by_eval.get(ev.id, 0) if ev else 0
+        mark = mark_by_sub.get(sub.id)
+        final_total = mark.final_total if mark else None
         ai_total = ev.total_ai_marks if ev else None
+
+        student_name: str | None = None
+        register_no: str | None = None
+        if sub.student_id is not None and sub.student_id in students_by_id:
+            st = students_by_id[sub.student_id]
+            student_name = st.name
+            register_no = st.register_no
+        elif sub.group_id is not None and sub.group_id in groups_by_id:
+            student_name = groups_by_id[sub.group_id].name
+
         out.append(
             SubmissionListItem(
                 id=sub.id,
@@ -245,22 +280,40 @@ def re_evaluate_submission(
         raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "Submission not found."}})
     assignment = _check_faculty_assignment(db, sub.assignment_id, user)
     ev = sched_svc.queue_submission_evaluation(db, sub, assignment)
-    if not ev:
-        return {"queued": False, "evaluation_id": None, "status": "SKIPPED"}
-    ev_id = ev.id
+    if ev is None:
+        existing = (
+            db.query(Evaluation)
+            .filter(
+                Evaluation.submission_id == sub.id,
+                Evaluation.rubric_version == assignment.rubric_version,
+                Evaluation.status.in_([EvalStatus.QUEUED, EvalStatus.RUNNING]),
+            )
+            .order_by(Evaluation.created_at.desc())
+            .first()
+        )
+        if not existing:
+            return {"queued": False, "evaluation_id": None, "status": "SKIPPED"}
+        if existing.status == EvalStatus.RUNNING:
+            return {"queued": False, "evaluation_id": str(existing.id), "status": "RUNNING"}
+        ev_id = existing.id
+    else:
+        ev_id = ev.id
+
     db.commit()
     try:
-        outcome = run_evaluation(ev_id)
-        err_msg = None
-    except EvaluationError as exc:
-        logger.warning("Re-evaluation failed eval=%s sub=%s code=%s", ev_id, submission_id, exc.code)
-        outcome = "FAILED"
-        err_msg = exc.format_stored()
-    except Exception:
-        logger.exception("Unexpected re-evaluation failure eval=%s sub=%s", ev_id, submission_id)
-        outcome = "FAILED"
-        err_msg = "Unexpected evaluation failure. Check backend logs."
-    return {"queued": True, "evaluation_id": str(ev_id), "status": outcome, "error": err_msg}
+        evaluate_submission.delay(str(ev_id))
+    except Exception as exc:
+        logger.exception("Failed to dispatch evaluation task eval=%s sub=%s", ev_id, submission_id)
+        raise HTTPException(
+            503,
+            detail={
+                "error": {
+                    "code": "EVALUATION_DISPATCH_FAILED",
+                    "message": "Evaluation was queued, but the background worker broker could not be reached. Please retry.",
+                }
+            },
+        ) from exc
+    return {"queued": True, "evaluation_id": str(ev_id), "status": "QUEUED"}
 
 
 @router.post("/assignments/{assignment_id}/approve-unflagged")
@@ -301,58 +354,25 @@ def start_evaluation(
     eval_ids = sched_svc.start_assignment_evaluation(db, assignment_id)
     db.commit()
 
-    completed = 0
-    failed = 0
-    errors_out: list[dict] = []
-    for eid in eval_ids:
-        try:
-            outcome = run_evaluation(eid)
-            if outcome == "DONE":
-                completed += 1
-        except EvaluationError as exc:
-            failed += 1
-            logger.warning("start_evaluation failed eval=%s code=%s", eid, exc.code)
-            errors_out.append({"evaluation_id": str(eid), "code": exc.code, "message": exc.message})
-        except Exception:
-            failed += 1
-            logger.exception("Unexpected start_evaluation failure eval=%s", eid)
-            errors_out.append(
-                {
-                    "evaluation_id": str(eid),
-                    "code": "EVALUATION_ERROR",
-                    "message": "Unexpected evaluation failure. Check backend logs.",
+    try:
+        for eid in eval_ids:
+            evaluate_submission.delay(str(eid))
+    except Exception as exc:
+        logger.exception("Failed to dispatch assignment evaluation assignment=%s", assignment_id)
+        raise HTTPException(
+            503,
+            detail={
+                "error": {
+                    "code": "EVALUATION_DISPATCH_FAILED",
+                    "message": "Evaluations were queued, but the background worker broker could not be reached. Please retry.",
                 }
-            )
-
-    db.expire_all()
-    subs = (
-        db.query(Submission)
-        .filter(Submission.assignment_id == assignment_id, Submission.is_latest.is_(True))
-        .all()
-    )
-    marks_out: list[dict] = []
-    for sub in subs:
-        student_name, register_no = _submission_owner_label(db, sub)
-        for m in db.query(Mark).filter(Mark.submission_id == sub.id).all():
-            marks_out.append(
-                {
-                    "submission_id": str(sub.id),
-                    "student_id": str(m.student_id),
-                    "student_name": student_name,
-                    "register_no": register_no,
-                    "raw_total": str(m.raw_total),
-                    "penalty_percent": str(m.penalty_percent),
-                    "final_total": str(m.final_total),
-                }
-            )
+            },
+        ) from exc
 
     return {
         "queued": len(eval_ids),
-        "completed": completed,
-        "failed": failed,
         "evaluation_ids": [str(eid) for eid in eval_ids],
-        "errors": errors_out,
-        "marks": marks_out,
+        "status": "QUEUED" if eval_ids else "IDLE",
     }
 
 

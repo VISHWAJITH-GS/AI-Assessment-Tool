@@ -36,9 +36,12 @@ export default function ReleaseMarksPage({
     );
   }
 
-  const total = summary.total_submissions ?? 0;
-  const approved = summary.approved_count ?? 0;
-  const unreviewed = summary.unreviewed_count ?? 0;
+  const total = summary.total ?? 0;
+  const approved = summary.reviewed ?? 0;
+  const unreviewed = summary.unreviewed ?? 0;
+  const alreadyReleased = assignment?.status === 'MARKS_RELEASED' || released;
+  const releaseErr =
+    release.error instanceof Error ? release.error.message : null;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -88,14 +91,20 @@ export default function ReleaseMarksPage({
         </div>
       </div>
 
-      {unreviewed > 0 && !released && (
+      {unreviewed > 0 && !alreadyReleased && (
         <div className="flex items-start gap-3 rounded-lg border border-border bg-surface p-4 text-sm text-fg">
           <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
           <p>{unreviewed} submissions are not yet approved. Approve all submissions before releasing marks.</p>
         </div>
       )}
 
-      {released ? (
+      {releaseErr && (
+        <div role="alert" className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
+          {releaseErr}
+        </div>
+      )}
+
+      {alreadyReleased ? (
         <div className="rounded-lg border border-border bg-surface p-5 space-y-3">
           <p className="text-sm font-medium text-fg">Marks released to students.</p>
           <Link href={`/faculty/assignments/${id}`}>
@@ -108,7 +117,7 @@ export default function ReleaseMarksPage({
           onClick={() => release.mutate(undefined, { onSuccess: () => setReleased(true) })}
         >
           <Send className="h-4 w-4" aria-hidden="true" />
-          Release marks to students
+          {release.isPending ? 'Releasing marks...' : 'Release marks to students'}
         </Button>
       )}
     </div>

@@ -54,8 +54,13 @@ Each screen lists purpose, layout, data, actions and states. Wireframes are ASCI
 | +-------------------------------------------------------+ |
 +-----------------------------------------------------------+
 ```
-- Data: `GET /assignments`. Click a row to open the overview.
+- Data: `GET /faculty/dashboard` (assignments, aggregate counts, and recent activity). Click a row to open the overview.
 - Empty: "No assignments yet. Create your first one."
+
+## F7 Faculty courses (`/faculty/courses`) & F8 Course roster (`/faculty/courses/[id]`)
+- **F7 Courses**: Lists courses taught by the faculty member (`code`, `name`, `department`, student count, assignment count). Form to create a new course (`POST /faculty/courses`).
+- **F8 Course detail & roster**: Displays enrolled active students and an `.xlsx` roster upload dropzone (`POST /faculty/courses/{id}/students/import`).
+- States: loading skeleton, duplicate course code error (409), forbidden course access (403), import summary (`imported`, `already_enrolled`, `skipped`) with row-level error table.
 
 ## F2 Assignment wizard
 ```
@@ -88,7 +93,8 @@ Steps:  (1 Type) - (2 Basics) - (3 Core idea) - (4 Rubric) - (5 Samples) - (6 Se
 | [ Approve 64 unflagged ]            [ Release marks ]     |
 +-----------------------------------------------------------+
 ```
-- Data: `GET /assignments/{id}/submissions`. Polls every 10 seconds while `EVALUATING`, with a progress bar "48 of 82 evaluated".
+- Data: `GET /assignments/{id}/submissions`. Polls every 3 seconds while any submission is `EVALUATING` or assignment is `EVALUATING`.
+- Triggering evaluation enqueues background Celery jobs and shows a queued confirmation banner while polling updates progress.
 - Row click opens F5. Failed rows show a Retry action.
 - States: evaluating (progress), none submitted (empty state), partial failure (banner with count).
 

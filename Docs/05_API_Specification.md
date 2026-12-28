@@ -31,7 +31,17 @@ Base path: `/api/v1`. Format: JSON unless stated. Auth: session cookie or bearer
 | PUT | /admin/subjects/{id}/students | Set student list |
 | GET | /admin/audit-log | Filter by actor, entity, date |
 
-## 4. Faculty: assignments
+## 4. Faculty: courses and dashboard
+
+| Method | Path | Description | Rule |
+|---|---|---|---|
+| GET | /faculty/dashboard | Assignment summaries, aggregate counts, and bounded recent activity | Faculty only; scoped to subjects taught |
+| GET | /faculty/courses | List courses (subjects) taught by signed-in faculty with student and assignment counts | Faculty only |
+| POST | /faculty/courses | Create a course (`code`, `name`, optional `department`) and map creating faculty via `faculty_subjects` | Faculty only; 409 on duplicate `code`; writes `audit_log` |
+| GET | /faculty/courses/{course_id} | Course detail with enrolled active students | Faculty must teach the course (403 otherwise) |
+| POST | /faculty/courses/{course_id}/students/import | Multipart `.xlsx` upload (first sheet, required `email` header) to add-only enroll active `@student.tce.edu` students | Faculty must teach the course; preserves existing enrollments; returns `imported`, `already_enrolled`, `skipped`, `errors` |
+
+## 5. Faculty: assignments
 
 | Method | Path | Description | Rule |
 |---|---|---|---|
@@ -65,21 +75,21 @@ Example create request:
 }
 ```
 
-## 5. Faculty: evaluation and release
+## 6. Faculty: evaluation and release
 
 | Method | Path | Description |
 |---|---|---|
-| GET | /assignments/{id}/submissions | List latest attempts with AI total, flags, status |
+| GET | /assignments/{id}/submissions | List latest attempts with AI total, flags, status (batched queries) |
 | GET | /submissions/{id} | Detail: file URL, extracted text, evaluation, criterion scores |
 | PATCH | /criterion-scores/{id} | Body: `final_marks`, optional `reason`. Writes audit log. |
 | PATCH | /submissions/{id}/marks | Body: `remarks`, optional per-member overrides |
 | POST | /submissions/{id}/approve | Mark FACULTY_REVIEWED |
-| POST | /submissions/{id}/re-evaluate | Queue a new evaluation |
+| POST | /submissions/{id}/re-evaluate | Queue a new evaluation on Celery (`{ queued, evaluation_id, status }`) |
 | POST | /assignments/{id}/approve-unflagged | Bulk approve |
-| GET | /assignments/{id}/release-summary | Counts: total, reviewed, unreviewed, flagged |
+| GET | /assignments/{id}/release-summary | Counts: `total`, `reviewed`, `unreviewed`, `flagged` |
 | POST | /assignments/{id}/release | Set `released_at` on all marks. Returns counts. |
 
-## 6. Student
+## 7. Student
 
 | Method | Path | Description | Rule |
 |---|---|---|---|
@@ -110,27 +120,27 @@ Result response shape:
 
 Never include `ai_marks`, `confidence`, `flagged` or any AI wording unless the assignment has `show_ai_label = true`.
 
-## 7. System endpoints (internal)
+## 8. System endpoints (internal)
 
 | Method | Path | Description |
 |---|---|---|
-| POST | /internal/assignments/{id}/start-evaluation | Called by the scheduler |
+| POST | /internal/assignments/{id}/start-evaluation | Enqueue Celery evaluation tasks for pending submissions (`{ queued, already_queued, evaluation_ids }`) |
 | GET | /health | Liveness |
 
-## 8. Permission matrix
+## 9. Permission matrix
 
 | Resource | Admin | Faculty | Student |
 |---|---|---|---|
-| Users, subjects, mappings | Full | Read own subjects | None |
+| Users, subjects, mappings | Full | Create/read own courses, add-only student import | None |
 | Assignments | Read | Own subjects: full | Published only, read |
 | Submissions | Read | Own subjects: read | Own or own group: create, read |
 | Criterion scores | Read | Own subjects: edit | None |
 | Marks | Read | Own subjects: edit, release | Own, after release |
 | Audit log | Read | None | None |
 
-## 9. File rules
+## 10. File rules
 
-- Accepted: `.pdf`, `.docx` (student), `.pdf`, `.docx`, `.txt` (samples).
+- Accepted: `.pdf`, `.docx` (student), `.pdf`, `.docx`, `.txt` (samples), `.xlsx` (faculty course roster import).
 - Maximum size: 20 MB.
 - Store under `storage/{assignment_id}/{submission_id}/{attempt}.{ext}`.
 - Check MIME type and extension. Reject executables.

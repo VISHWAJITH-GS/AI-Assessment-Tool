@@ -2,7 +2,7 @@
 
 import { use, useState } from 'react';
 import Link from 'next/link';
-import { CheckCheck, Download, Play } from 'lucide-react';
+import { CheckCheck, Download, Play, Send } from 'lucide-react';
 import { exportSubmissionsToExcelCsv } from '@/lib/export-csv';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
@@ -40,6 +40,16 @@ export default function EvaluationDashboardPage({
     );
   }
 
+  const evaluatingCount = submissions.filter((s) => s.status === 'EVALUATING').length;
+  const evaluatedCount = submissions.filter(
+    (s) =>
+      s.status === 'AI_EVALUATED' ||
+      s.status === 'NEEDS_MANUAL' ||
+      s.status === 'FACULTY_REVIEWED' ||
+      s.status === 'RELEASED' ||
+      s.status === 'EVAL_FAILED'
+  ).length;
+
   return (
     <div className="space-y-6">
       <nav aria-label="Breadcrumb" className="text-xs text-muted-fg">
@@ -57,7 +67,12 @@ export default function EvaluationDashboardPage({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-heading text-2xl font-semibold text-fg">Evaluation dashboard</h1>
-          <p className="mt-1 text-sm text-muted-fg">{submissions.length} submissions</p>
+          <p className="mt-1 text-sm text-muted-fg tabular-nums">
+            {submissions.length} {submissions.length === 1 ? 'submission' : 'submissions'}
+            {evaluatingCount > 0
+              ? ` · ${evaluatingCount} evaluating (${evaluatedCount} of ${submissions.length} finished)`
+              : ''}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -66,17 +81,11 @@ export default function EvaluationDashboardPage({
             onClick={() =>
               startEval.mutate(undefined, {
                 onSuccess: (res) => {
-                  if (res.queued === 0 && res.marks.length === 0) {
-                    setBanner('No submissions to evaluate.');
-                  } else if (res.queued === 0) {
-                    setBanner(
-                      `All submissions are already evaluated (${res.marks.length} mark record(s)).`
-                    );
+                  if (res.queued === 0) {
+                    setBanner('No pending submissions to queue. All submissions are already queued or evaluated.');
                   } else {
-                    const failNote = res.failed > 0 ? `, ${res.failed} failed` : '';
-                    const firstErr = res.errors?.[0]?.message ? ` (${res.errors[0].message})` : '';
                     setBanner(
-                      `Evaluation finished: ${res.completed} evaluated${failNote}${firstErr}. ${res.marks.length} mark record(s) ready.`
+                      `Queued ${res.queued} ${res.queued === 1 ? 'submission' : 'submissions'} for background evaluation. Progress updates automatically.`
                     );
                   }
                 },
@@ -85,7 +94,7 @@ export default function EvaluationDashboardPage({
             }
           >
             <Play className="h-4 w-4" aria-hidden="true" />
-            {startEval.isPending ? 'Running evaluation...' : 'Run evaluation'}
+            {startEval.isPending ? 'Queueing...' : 'Run evaluation'}
           </Button>
           <Button
             disabled={bulkApprove.isPending}
@@ -99,6 +108,12 @@ export default function EvaluationDashboardPage({
             <CheckCheck className="h-4 w-4" aria-hidden="true" />
             Bulk approve
           </Button>
+          <Link href={`/faculty/assignments/${id}/release`}>
+            <Button variant="outline">
+              <Send className="h-4 w-4" aria-hidden="true" />
+              Release marks
+            </Button>
+          </Link>
           <Button
             type="button"
             variant="outline"

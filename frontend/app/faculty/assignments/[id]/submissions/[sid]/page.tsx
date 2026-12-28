@@ -46,14 +46,27 @@ export default function SubmissionReviewPage({
   const isPdf = Boolean(sub.file_path?.toLowerCase().endsWith('.pdf'));
   const isEmptyDoc = sub.extraction_quality === 'EMPTY';
   const evalFailed = sub.evaluation?.status === 'FAILED' || sub.status === 'EVAL_FAILED';
-  const canApprove = !isEmptyDoc && !evalFailed && scores.length > 0 && sub.status !== 'RELEASED';
+  const isEvaluating =
+    sub.status === 'EVALUATING' ||
+    sub.evaluation?.status === 'QUEUED' ||
+    sub.evaluation?.status === 'RUNNING';
+  const canApprove = !isEmptyDoc && !evalFailed && !isEvaluating && scores.length > 0 && sub.status !== 'RELEASED';
+  const evalActionLabel = isEvaluating
+    ? 'Evaluating...'
+    : !sub.evaluation
+      ? 'Start evaluation'
+      : evalFailed
+        ? 'Retry evaluation'
+        : 'Re-evaluate';
   const approveBlockReason = isEmptyDoc
     ? 'Cannot approve an empty document submission.'
-    : evalFailed
-      ? 'Cannot approve a failed evaluation. Retry evaluation first.'
-      : scores.length === 0
-        ? 'No evaluated criterion scores yet.'
-        : undefined;
+    : isEvaluating
+      ? 'Evaluation is currently running.'
+      : evalFailed
+        ? 'Cannot approve a failed evaluation. Retry evaluation first.'
+        : scores.length === 0
+          ? 'No evaluated criterion scores yet.'
+          : undefined;
 
   return (
     <div className="space-y-6 pb-16">
@@ -96,22 +109,29 @@ export default function SubmissionReviewPage({
           <Button
             variant="outline"
             size="sm"
-            disabled={reEvaluate.isPending}
+            disabled={reEvaluate.isPending || isEvaluating || sub.status === 'RELEASED'}
             onClick={() =>
               reEvaluate.mutate(undefined, {
                 onSuccess: (res) => {
-                  if (res.status === 'DONE') {
+                  if (res.status === 'QUEUED') {
+                    setMsg('Evaluation queued in background. Results will appear automatically.');
+                  } else if (res.status === 'RUNNING') {
+                    setMsg('Evaluation is already running in the background.');
+                  } else if (res.status === 'DONE') {
                     setMsg('Evaluation completed successfully.');
                   } else {
                     setMsg(res.error || 'Evaluation failed. Check the error banner below.');
                   }
                 },
-                onError: (e) => setMsg(e instanceof Error ? e.message : 'Failed to retry evaluation.'),
+                onError: (e) => setMsg(e instanceof Error ? e.message : 'Failed to queue evaluation.'),
               })
             }
           >
-            <RefreshCw className={`h-4 w-4 ${reEvaluate.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {reEvaluate.isPending ? 'Evaluating...' : evalFailed ? 'Retry evaluation' : 'Re-evaluate'}
+            <RefreshCw
+              className={`h-4 w-4 ${reEvaluate.isPending || isEvaluating ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {reEvaluate.isPending ? 'Queueing...' : evalActionLabel}
           </Button>
           <Button
             size="sm"

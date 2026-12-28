@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, assignments, auth, groups, health, results, review, submissions
+from app.api import admin, assignments, auth, faculty, groups, health, results, review, submissions
 from app.config import get_settings
 
 logger = logging.getLogger("app")
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix=api_prefix)
     app.include_router(auth.router, prefix=api_prefix)
     app.include_router(admin.router, prefix=api_prefix)
+    app.include_router(faculty.router, prefix=api_prefix)
     app.include_router(assignments.router, prefix=api_prefix)
     app.include_router(submissions.router, prefix=api_prefix)
     app.include_router(groups.router, prefix=api_prefix)

@@ -70,14 +70,34 @@ def _build_rubric_payload(criteria: list[RubricCriterion]) -> list[dict]:
 
 
 def run_evaluation(evaluation_id: str | uuid.UUID) -> str:
-    """Execute a single queued/failed evaluation synchronously and update marks."""
+    """Atomically claim and execute a queued/failed evaluation and update marks."""
     db = SessionLocal()
     stage = "init"
     ev_uuid = evaluation_id if isinstance(evaluation_id, uuid.UUID) else uuid.UUID(evaluation_id)
     sub_id_for_log = "-"
     try:
+        claimed = (
+            db.query(Evaluation)
+            .filter(
+                Evaluation.id == ev_uuid,
+                Evaluation.status.in_([EvalStatus.QUEUED, EvalStatus.FAILED]),
+            )
+            .update(
+                {
+                    Evaluation.status: EvalStatus.RUNNING,
+                    Evaluation.started_at: datetime.now(timezone.utc),
+                    Evaluation.error: None,
+                },
+                synchronize_session=False,
+            )
+        )
+        if not claimed:
+            db.rollback()
+            return "SKIPPED"
+        db.commit()
+
         ev = db.query(Evaluation).filter(Evaluation.id == ev_uuid).first()
-        if not ev or ev.status not in {EvalStatus.QUEUED, EvalStatus.FAILED}:
+        if not ev:
             return "SKIPPED"
 
         sub = db.query(Submission).filter(Submission.id == ev.submission_id).first()
@@ -90,14 +110,11 @@ def run_evaluation(evaluation_id: str | uuid.UUID) -> str:
             .all()
         )
 
-        if sub.status in {SubmissionStatus.SUBMITTED, SubmissionStatus.EVAL_FAILED}:
+        if sub.status != SubmissionStatus.EVALUATING:
             sub.status = SubmissionStatus(
                 transition("submission", sub.status.value, SubmissionStatus.EVALUATING.value)
             )
-        ev.status = EvalStatus.RUNNING
-        ev.started_at = datetime.now(timezone.utc)
-        ev.error = None
-        db.commit()
+            db.commit()
 
         # Stage 1: Extract and COMMIT text immediately so provider errors never roll it back.
         stage = "extraction"

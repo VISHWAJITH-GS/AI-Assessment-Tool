@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   ClipboardCheck,
   FileText,
   PlusCircle,
@@ -11,14 +12,10 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDateTime } from '@/format';
 import type {
   FacultyAssignmentOut,
-  FacultySubmissionListItem,
+  FacultyDashboardStats,
+  FacultyRecentActivityItem,
 } from '@/lib/queries/faculty';
 import type { SubmissionStatus } from '@/status';
-
-export interface FacultyActivityItem {
-  submission: FacultySubmissionListItem;
-  assignment: FacultyAssignmentOut;
-}
 
 const PROGRESS_TONE_BAR = {
   success: 'bg-success',
@@ -76,6 +73,12 @@ export function FacultyQuickActions({
       href: '/faculty/assignments/new',
       icon: PlusCircle,
       description: 'Configure rubric, deadline, and rules',
+    },
+    {
+      label: 'Manage courses & rosters',
+      href: '/faculty/courses',
+      icon: BookOpen,
+      description: 'Create courses and import student Excel sheets',
     },
     reviewAssignmentId
       ? {
@@ -152,10 +155,10 @@ export function FacultyQuickActions({
 
 export function FacultyInsightsPanel({
   assignments,
-  submissions,
+  stats,
 }: {
   assignments: FacultyAssignmentOut[];
-  submissions: FacultySubmissionListItem[];
+  stats: FacultyDashboardStats;
 }) {
   const totalAssignments = assignments.length;
   const draftSavedCount = assignments.filter(
@@ -167,16 +170,10 @@ export function FacultyInsightsPanel({
   ).length;
   const releasedCount = assignments.filter((a) => a.status === 'MARKS_RELEASED').length;
 
-  const totalSubs = submissions.length;
-  const reviewedCount = submissions.filter(
-    (s) => s.status === 'FACULTY_REVIEWED' || s.status === 'RELEASED'
-  ).length;
-  const pendingReviewCount = submissions.filter(
-    (s) => s.status === 'AI_EVALUATED' || s.status === 'SUBMITTED' || s.status === 'EVALUATING'
-  ).length;
-  const attentionCount = submissions.filter(
-    (s) => s.status === 'NEEDS_MANUAL' || s.status === 'EVAL_FAILED'
-  ).length;
+  const totalSubs = stats.total_submissions;
+  const reviewedCount = stats.reviewed_submissions;
+  const pendingReviewCount = stats.pending_review_submissions;
+  const attentionCount = stats.attention_submissions;
 
   return (
     <section
@@ -261,8 +258,10 @@ export function FacultyInsightsPanel({
 
 export function FacultyRecentActivity({
   activity,
+  totalSubmissions,
 }: {
-  activity: FacultyActivityItem[];
+  activity: FacultyRecentActivityItem[];
+  totalSubmissions: number;
 }) {
   return (
     <section
@@ -276,7 +275,7 @@ export function FacultyRecentActivity({
         >
           Recent submission activity
         </h2>
-        <span className="text-xs text-muted-fg tabular-nums">{activity.length} total</span>
+        <span className="text-xs text-muted-fg tabular-nums">{totalSubmissions} total</span>
       </div>
 
       {activity.length === 0 ? (
@@ -285,35 +284,35 @@ export function FacultyRecentActivity({
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-border">
-          {activity.slice(0, 6).map(({ submission, assignment }) => {
+          {activity.slice(0, 6).map((item) => {
             const label =
-              submission.student_name ??
-              submission.register_no ??
+              item.student_name ??
+              item.register_no ??
               'Student submission';
-            const flagged = submission.flagged_count ?? 0;
+            const flagged = item.flagged_count ?? 0;
 
             return (
-              <li key={submission.id} className="py-3 first:pt-1 last:pb-0">
+              <li key={item.submission_id} className="py-3 first:pt-1 last:pb-0">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <Link
-                      href={`/faculty/assignments/${assignment.id}/submissions/${submission.id}`}
+                      href={`/faculty/assignments/${item.assignment_id}/submissions/${item.submission_id}`}
                       className="block truncate text-sm font-medium text-fg hover:text-primary transition-colors"
                     >
                       {label}
                     </Link>
                     <p className="mt-0.5 truncate text-xs text-muted-fg">
-                      {assignment.title}
+                      {item.assignment_title}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-fg tabular-nums">
-                      {formatDateTime(submission.submitted_at)}
-                      {submission.is_late ? ' · Late' : ''}
+                      {formatDateTime(item.submitted_at)}
+                      {item.is_late ? ' · Late' : ''}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <StatusBadge
                       kind="submission"
-                      status={submission.status as SubmissionStatus}
+                      status={item.status as SubmissionStatus}
                     />
                     {flagged > 0 ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-warning">

@@ -44,7 +44,7 @@ def test_start_evaluation_forbidden_for_other_faculty():
         app.dependency_overrides.clear()
 
 
-def test_start_evaluation_runs_queued_and_returns_marks():
+def test_start_evaluation_commits_before_dispatch_and_returns_queued():
     aid = uuid.uuid4()
     fid = uuid.uuid4()
     sid = uuid.uuid4()
@@ -70,23 +70,10 @@ def test_start_evaluation_runs_queued_and_returns_marks():
         is_late=False,
         hours_late=Decimal("0"),
     )
-    mark = SimpleNamespace(
-        id=uuid.uuid4(),
-        submission_id=sub_id,
-        student_id=sid,
-        raw_total=Decimal("21.00"),
-        penalty_percent=Decimal("0.00"),
-        final_total=Decimal("21.00"),
-    )
-    student = SimpleNamespace(id=sid, name="Student One", register_no="22CS001")
 
+    events: list[str] = []
     db = MagicMock()
-    created_ev = SimpleNamespace(
-        id=ev_id,
-        submission_id=sub_id,
-        status=EvalStatus.QUEUED,
-        total_ai_marks=Decimal("21.00"),
-    )
+    db.commit.side_effect = lambda: events.append("commit")
 
     def query_side_effect(model, *extra):
         q = MagicMock()
@@ -101,11 +88,6 @@ def test_start_evaluation_runs_queued_and_returns_marks():
             q.all.return_value = [submission]
         elif name == "Evaluation":
             q.first.return_value = None
-            q.all.return_value = [created_ev]
-        elif name == "Mark":
-            q.all.return_value = [mark]
-        elif name == "User":
-            q.first.return_value = student
         else:
             q.first.return_value = None
             q.all.return_value = []
@@ -122,17 +104,117 @@ def test_start_evaluation_runs_queued_and_returns_marks():
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
     try:
-        with patch("app.api.review.run_evaluation", return_value="DONE") as mock_run:
+        with patch(
+            "app.api.review.evaluate_submission.delay",
+            side_effect=lambda eid: events.append(f"delay:{eid}"),
+        ) as mock_delay:
             client = TestClient(app)
             res = client.post(f"/api/v1/internal/assignments/{aid}/start-evaluation")
         assert res.status_code == 200
         body = res.json()
-        assert body["completed"] == 1
-        assert body["failed"] == 0
-        assert len(body["marks"]) == 1
-        assert body["marks"][0]["final_total"] == "21.00"
-        assert body["marks"][0]["student_name"] == "Student One"
-        mock_run.assert_called_once()
+        assert body["queued"] == 1
+        assert body["status"] == "QUEUED"
+        assert body["evaluation_ids"] == [str(ev_id)]
+        assert events == ["commit", f"delay:{ev_id}"]
+        mock_delay.assert_called_once_with(str(ev_id))
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_start_evaluation_broker_failure_returns_503_after_commit():
+    aid = uuid.uuid4()
+    fid = uuid.uuid4()
+    ev_id = uuid.uuid4()
+    subj_id = uuid.uuid4()
+
+    assignment = SimpleNamespace(
+        id=aid,
+        subject_id=subj_id,
+        status=AssignmentStatus.EVALUATING,
+        rubric_version=1,
+    )
+    db = MagicMock()
+
+    def query_side_effect(model, *extra):
+        q = MagicMock()
+        q.filter.return_value = q
+        name = getattr(model, "__name__", str(model))
+        if name == "Assignment":
+            q.first.return_value = assignment
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=subj_id)
+        else:
+            q.first.return_value = None
+            q.all.return_value = []
+        return q
+
+    db.query.side_effect = query_side_effect
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        with (
+            patch("app.api.review.sched_svc.start_assignment_evaluation", return_value=[ev_id]),
+            patch("app.api.review.evaluate_submission.delay", side_effect=RuntimeError("Redis down")),
+        ):
+            client = TestClient(app)
+            res = client.post(f"/api/v1/internal/assignments/{aid}/start-evaluation")
+        assert res.status_code == 503
+        assert res.json()["error"]["code"] == "EVALUATION_DISPATCH_FAILED"
+        db.commit.assert_called_once()
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_re_evaluate_submission_queues_and_dispatches_after_commit():
+    aid = uuid.uuid4()
+    fid = uuid.uuid4()
+    sub_id = uuid.uuid4()
+    ev_id = uuid.uuid4()
+    subj_id = uuid.uuid4()
+
+    assignment = SimpleNamespace(id=aid, subject_id=subj_id, rubric_version=1)
+    submission = SimpleNamespace(
+        id=sub_id,
+        assignment_id=aid,
+        status=SubmissionStatus.SUBMITTED,
+    )
+    events: list[str] = []
+    db = MagicMock()
+    db.commit.side_effect = lambda: events.append("commit")
+
+    def query_side_effect(model, *extra):
+        q = MagicMock()
+        q.filter.return_value = q
+        name = getattr(model, "__name__", str(model))
+        if name == "Submission":
+            q.first.return_value = submission
+        elif name == "Assignment":
+            q.first.return_value = assignment
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=subj_id)
+        else:
+            q.first.return_value = None
+        return q
+
+    def fake_add(obj):
+        if getattr(obj, "submission_id", None) == sub_id and getattr(obj, "id", None) is None:
+            obj.id = ev_id
+
+    db.query.side_effect = query_side_effect
+    db.add.side_effect = fake_add
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        with patch(
+            "app.api.review.evaluate_submission.delay",
+            side_effect=lambda eid: events.append(f"delay:{eid}"),
+        ):
+            client = TestClient(app)
+            res = client.post(f"/api/v1/submissions/{sub_id}/re-evaluate")
+        assert res.status_code == 200
+        assert res.json() == {"queued": True, "evaluation_id": str(ev_id), "status": "QUEUED"}
+        assert events == ["commit", f"delay:{ev_id}"]
     finally:
         app.dependency_overrides.clear()
 
@@ -157,17 +239,20 @@ def test_list_submissions_includes_student_info_and_totals():
         is_late=False,
         hours_late=Decimal("0"),
     )
-    ev = SimpleNamespace(id=ev_id, total_ai_marks=Decimal("18.50"))
-    mark = SimpleNamespace(final_total=Decimal("18.50"))
+    ev = SimpleNamespace(id=ev_id, submission_id=sub_id, total_ai_marks=Decimal("18.50"))
+    mark = SimpleNamespace(submission_id=sub_id, final_total=Decimal("18.50"))
     student = SimpleNamespace(id=sid, name="Student Test", register_no="22CS010")
 
     db = MagicMock()
 
-    def query_side_effect(model, *extra):
+    def query_side_effect(*models):
         q = MagicMock()
         q.filter.return_value = q
         q.order_by.return_value = q
-        name = getattr(model, "__name__", str(model))
+        q.group_by.return_value = q
+        first_model = models[0]
+        name = getattr(first_model, "__name__", str(first_model))
+        cls_name = getattr(getattr(first_model, "class_", None), "__name__", "")
         if name == "Assignment":
             q.first.return_value = assignment
         elif name == "FacultySubject":
@@ -175,14 +260,13 @@ def test_list_submissions_includes_student_info_and_totals():
         elif name == "Submission":
             q.all.return_value = [submission]
         elif name == "Evaluation":
-            q.first.return_value = ev
-        elif name == "CriterionScore":
-            q.count.return_value = 1
-            q.first.return_value = SimpleNamespace(flagged=True)
+            q.all.return_value = [ev]
+        elif len(models) == 2 and cls_name == "CriterionScore":
+            q.all.return_value = [(ev_id, 1)]
         elif name == "Mark":
             q.all.return_value = [mark]
         elif name == "User":
-            q.first.return_value = student
+            q.all.return_value = [student]
         else:
             q.first.return_value = None
             q.all.return_value = []

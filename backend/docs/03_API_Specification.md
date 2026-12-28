@@ -41,6 +41,15 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `PUT /subjects/{subject_id}/students` | Replace student enrollments for a subject. |
 | `GET /audit-log` | Paginated `audit_log` entries. |
 
+### Faculty Courses & Dashboard (`app/api/faculty.py`) — Requires `FACULTY`
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /faculty/dashboard` | Return faculty assignment summaries, aggregate counts, and bounded recent activity. |
+| `GET /faculty/courses` | List courses (`subjects`) taught by the signed-in faculty member with counts. |
+| `POST /faculty/courses` | Create a course (`code`, `name`, `department`), map `faculty_subjects`, and write `audit_log`. |
+| `GET /faculty/courses/{course_id}` | Return course detail and enrolled active students for a taught course. |
+| `POST /faculty/courses/{course_id}/students/import` | Parse `.xlsx` roster (`email` header) and add-only enroll existing active students. |
+
 ### Assignments (`app/api/assignments.py`) — Requires `FACULTY` (+ `teaches_subject`)
 | Method & Path | Description |
 | :--- | :--- |
@@ -79,11 +88,11 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `PATCH /criterion-scores/{score_id}` | Edit `final_marks` / `reason`; recalculates `marks` and writes `audit_log`. |
 | `PATCH /submissions/{submission_id}/marks` | Update `remarks` or per-member `is_overridden` mark totals for group submissions. |
 | `POST /submissions/{submission_id}/approve` | Transition submission to `FACULTY_REVIEWED`. |
-| `POST /submissions/{submission_id}/re-evaluate` | Queue a new `Evaluation` for the submission. |
+| `POST /submissions/{submission_id}/re-evaluate` | Queue a new `Evaluation` and dispatch Celery task. |
 | `POST /assignments/{assignment_id}/approve-unflagged` | Bulk-approve all `AI_EVALUATED` submissions with no flagged criterion scores. |
-| `GET /assignments/{assignment_id}/release-summary` | Summary of reviewed vs. pending submissions before release. |
+| `GET /assignments/{assignment_id}/release-summary` | Summary (`total`, `reviewed`, `unreviewed`, `flagged`) before release. |
 | `POST /assignments/{assignment_id}/release` | Set `marks.released_at = now()`, transition submissions to `RELEASED` and assignment to `MARKS_RELEASED`. |
-| `POST /internal/assignments/{assignment_id}/start-evaluation` | Manually trigger deadline evaluation (`start_assignment_evaluation`). |
+| `POST /internal/assignments/{assignment_id}/start-evaluation` | Commit queued evaluations and dispatch `evaluate_submission` Celery tasks. |
 | `GET /submissions/{submission_id}/file` | Stream the raw uploaded submission file. |
 
 ### Results (`app/api/results.py`) — Requires `STUDENT`
