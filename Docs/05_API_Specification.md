@@ -39,6 +39,10 @@ Base path: `/api/v1`. Format: JSON unless stated. Auth: session cookie or bearer
 | GET | /faculty/courses | List courses (subjects) taught by signed-in faculty with student and assignment counts | Faculty only |
 | POST | /faculty/courses | Create a course (`code`, `name`, optional `department`) and map creating faculty via `faculty_subjects` | Faculty only; 409 on duplicate `code`; writes `audit_log` |
 | GET | /faculty/courses/{course_id} | Course detail with enrolled active students | Faculty must teach the course (403 otherwise) |
+| DELETE | /faculty/courses/{course_id} | Delete a course taught by the signed-in faculty member | Rejects with 409 if the course has assignments; writes `audit_log` |
+| GET | /faculty/courses/{course_id}/students/search?q= | Search existing active students by register number | Faculty must teach the course; returns matching students with `already_enrolled` |
+| POST | /faculty/courses/{course_id}/students | Add an existing active student by `register_no` or `student_id` | Faculty must teach the course; add-only; writes `audit_log` |
+| DELETE | /faculty/courses/{course_id}/students/{student_id} | Remove an enrolled student from the course | Faculty must teach the course; writes `audit_log` |
 | POST | /faculty/courses/{course_id}/students/import | Multipart `.xlsx` upload (first sheet, required `email` header) to add-only enroll active `@student.tce.edu` students | Faculty must teach the course; preserves existing enrollments; returns `imported`, `already_enrolled`, `skipped`, `errors` |
 
 ## 5. Faculty: assignments

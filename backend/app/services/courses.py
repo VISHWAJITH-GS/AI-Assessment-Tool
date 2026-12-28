@@ -3,7 +3,7 @@ import uuid
 
 import openpyxl
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,6 +16,9 @@ from app.db.models import (
     UserRole,
 )
 from app.schemas.courses import (
+    CourseStudentAddOut,
+    CourseStudentAddRequest,
+    CourseStudentSearchOut,
     EnrolledStudentOut,
     FacultyCourseCreate,
     FacultyCourseDetailOut,
@@ -403,4 +406,225 @@ def import_course_roster_xlsx(
         skipped=skipped,
         errors=errors,
     )
+
+
+def search_students_for_course(
+    db: Session,
+    faculty_id: uuid.UUID,
+    course_id: uuid.UUID,
+    query: str,
+) -> list[CourseStudentSearchOut]:
+    _get_faculty_course(db, faculty_id, course_id)
+
+    cleaned = query.strip()
+    if not cleaned:
+        return []
+
+    pattern = f"%{cleaned}%"
+    students = (
+        db.query(User)
+        .filter(
+            User.role == UserRole.STUDENT,
+            User.is_active.is_(True),
+            or_(
+                User.register_no.ilike(pattern),
+                User.roll_no.ilike(pattern),
+            ),
+        )
+        .order_by(User.register_no.asc().nullslast(), User.name.asc())
+        .limit(20)
+        .all()
+    )
+    if not students:
+        return []
+
+    student_ids = [s.id for s in students]
+    enrolled_ids = {
+        row[0]
+        for row in db.query(Enrollment.student_id)
+        .filter(
+            Enrollment.subject_id == course_id,
+            Enrollment.student_id.in_(student_ids),
+        )
+        .all()
+    }
+
+    return [
+        CourseStudentSearchOut(
+            id=st.id,
+            name=st.name,
+            email=st.email,
+            register_no=st.register_no,
+            roll_no=st.roll_no,
+            department=st.department,
+            section=st.section,
+            already_enrolled=st.id in enrolled_ids,
+        )
+        for st in students
+    ]
+
+
+def add_student_to_course(
+    db: Session,
+    faculty_id: uuid.UUID,
+    course_id: uuid.UUID,
+    body: CourseStudentAddRequest,
+) -> CourseStudentAddOut:
+    _get_faculty_course(db, faculty_id, course_id)
+
+    reg = (body.register_no or "").strip()
+    if body.student_id is None and not reg:
+        raise HTTPException(
+            400,
+            detail={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Provide a register number or student ID.",
+                }
+            },
+        )
+
+    q = db.query(User).filter(User.role == UserRole.STUDENT, User.is_active.is_(True))
+    if body.student_id is not None:
+        student = q.filter(User.id == body.student_id).first()
+    else:
+        student = q.filter(
+            or_(
+                func.lower(User.register_no) == reg.lower(),
+                func.lower(User.roll_no) == reg.lower(),
+            )
+        ).first()
+
+    if not student:
+        raise HTTPException(
+            404,
+            detail={
+                "error": {
+                    "code": "STUDENT_NOT_FOUND",
+                    "message": "No active student account found for that register number.",
+                }
+            },
+        )
+
+    existing = (
+        db.query(Enrollment)
+        .filter(
+            Enrollment.subject_id == course_id,
+            Enrollment.student_id == student.id,
+        )
+        .first()
+    )
+    if existing:
+        return CourseStudentAddOut(
+            student=EnrolledStudentOut.model_validate(student),
+            already_enrolled=True,
+        )
+
+    db.add(Enrollment(student_id=student.id, subject_id=course_id))
+    db.flush()
+    write_audit(
+        db,
+        actor_id=faculty_id,
+        action="COURSE_STUDENT_ADD",
+        entity="subjects",
+        entity_id=course_id,
+        after={
+            "student_id": str(student.id),
+            "register_no": student.register_no,
+            "email": student.email,
+        },
+    )
+
+    return CourseStudentAddOut(
+        student=EnrolledStudentOut.model_validate(student),
+        already_enrolled=False,
+    )
+
+
+def remove_student_from_course(
+    db: Session,
+    faculty_id: uuid.UUID,
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+) -> None:
+    _get_faculty_course(db, faculty_id, course_id)
+
+    enrollment = (
+        db.query(Enrollment)
+        .filter(
+            Enrollment.subject_id == course_id,
+            Enrollment.student_id == student_id,
+        )
+        .first()
+    )
+    if not enrollment:
+        raise HTTPException(
+            404,
+            detail={
+                "error": {
+                    "code": "ENROLLMENT_NOT_FOUND",
+                    "message": "Student is not enrolled in this course.",
+                }
+            },
+        )
+
+    db.delete(enrollment)
+    db.flush()
+    write_audit(
+        db,
+        actor_id=faculty_id,
+        action="COURSE_STUDENT_REMOVE",
+        entity="subjects",
+        entity_id=course_id,
+        before={"student_id": str(student_id)},
+    )
+
+
+def delete_faculty_course(
+    db: Session,
+    faculty_id: uuid.UUID,
+    course_id: uuid.UUID,
+) -> None:
+    subject = _get_faculty_course(db, faculty_id, course_id)
+
+    has_assignment = (
+        db.query(Assignment.id)
+        .filter(Assignment.subject_id == course_id)
+        .first()
+        is not None
+    )
+    if has_assignment:
+        raise HTTPException(
+            409,
+            detail={
+                "error": {
+                    "code": "COURSE_HAS_ASSIGNMENTS",
+                    "message": "Cannot delete a course that has assignments. Delete its assignments first.",
+                }
+            },
+        )
+
+    before = {
+        "code": subject.code,
+        "name": subject.name,
+        "department": subject.department,
+    }
+    db.query(Enrollment).filter(Enrollment.subject_id == course_id).delete(
+        synchronize_session=False
+    )
+    db.query(FacultySubject).filter(FacultySubject.subject_id == course_id).delete(
+        synchronize_session=False
+    )
+    write_audit(
+        db,
+        actor_id=faculty_id,
+        action="COURSE_DELETE",
+        entity="subjects",
+        entity_id=course_id,
+        before=before,
+    )
+    db.delete(subject)
+    db.flush()
+
+
 

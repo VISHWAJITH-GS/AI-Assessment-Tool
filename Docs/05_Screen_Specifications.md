@@ -58,8 +58,8 @@ Each screen lists purpose, layout, data, actions and states. Wireframes are ASCI
 - Empty: "No assignments yet. Create your first one."
 
 ## F7 Faculty courses (`/faculty/courses`) & F8 Course roster (`/faculty/courses/[id]`)
-- **F7 Courses**: Lists courses taught by the faculty member (`code`, `name`, `department`, student count, assignment count). Form to create a new course (`POST /faculty/courses`).
-- **F8 Course detail & roster**: Displays enrolled active students and an `.xlsx` roster upload dropzone (`POST /faculty/courses/{id}/students/import`).
+- **F7 Courses**: Lists courses taught by the faculty member (`code`, `name`, `department`, student count, assignment count). Form to create a new course (`POST /faculty/courses`) and action to delete courses without assignments (`DELETE /faculty/courses/{id}`).
+- **F8 Course detail & roster**: Displays enrolled active students (with Remove action), search/add by student register number (`GET /faculty/courses/{id}/students/search`, `POST /faculty/courses/{id}/students`), and an `.xlsx` roster upload dropzone (`POST /faculty/courses/{id}/students/import`).
 - States: loading skeleton, duplicate course code error (409), forbidden course access (403), import summary (`imported`, `already_enrolled`, `skipped`) with row-level error table.
 
 ## F2 Assignment wizard

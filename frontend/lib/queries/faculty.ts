@@ -141,6 +141,66 @@ export interface RosterImportResultOut {
   errors: RosterImportRowError[];
 }
 
+export interface CourseStudentSearchOut extends EnrolledStudentOut {
+  already_enrolled: boolean;
+}
+
+export interface CourseStudentAddOut {
+  student: EnrolledStudentOut;
+  already_enrolled: boolean;
+}
+
+export function useSearchCourseStudents(courseId: string, query: string) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: ['faculty', 'courses', courseId, 'student-search', trimmed],
+    queryFn: () =>
+      api.get<CourseStudentSearchOut[]>(
+        `/faculty/courses/${courseId}/students/search?q=${encodeURIComponent(trimmed)}`
+      ),
+    enabled: Boolean(courseId) && trimmed.length >= 2,
+  });
+}
+
+export function useAddCourseStudent(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { student_id?: string; register_no?: string }) =>
+      api.post<CourseStudentAddOut>(`/faculty/courses/${courseId}/students`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses'] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses', courseId] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses', courseId, 'student-search'] });
+    },
+  });
+}
+
+export function useDeleteFacultyCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (courseId: string) => api.del<void>(`/faculty/courses/${courseId}`),
+    onSuccess: (_data, courseId) => {
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses'] });
+      qc.invalidateQueries({ queryKey: ['me', 'subjects'] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'dashboard'] });
+      qc.removeQueries({ queryKey: ['faculty', 'courses', courseId] });
+    },
+  });
+}
+
+export function useRemoveCourseStudent(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (studentId: string) =>
+      api.del<void>(`/faculty/courses/${courseId}/students/${studentId}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses'] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses', courseId] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses', courseId, 'student-search'] });
+    },
+  });
+}
+
 export function useFacultyCourses() {
   return useQuery({
     queryKey: ['faculty', 'courses'],

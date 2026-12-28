@@ -48,3 +48,18 @@ class RosterImportResultOut(BaseModel):
     skipped: int
     errors: list[RosterImportRowError] = Field(default_factory=list)
 
+
+class CourseStudentSearchOut(EnrolledStudentOut):
+    already_enrolled: bool = False
+
+
+class CourseStudentAddRequest(BaseModel):
+    student_id: uuid.UUID | None = None
+    register_no: str | None = None
+
+
+class CourseStudentAddOut(BaseModel):
+    student: EnrolledStudentOut
+    already_enrolled: bool = False
+
+

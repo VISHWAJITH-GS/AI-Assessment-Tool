@@ -141,12 +141,17 @@ function FacultyDashboardContent() {
               <p className="text-xs text-muted-fg">{subtitleParts.join(' · ')}</p>
             ) : null}
           </div>
-          <Link href="/faculty/assignments/new">
-            <Button>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Create assignment
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/faculty/courses">
+              <Button variant="outline">Manage courses</Button>
+            </Link>
+            <Link href="/faculty/assignments/new">
+              <Button>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create assignment
+              </Button>
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -225,7 +230,7 @@ function FacultyDashboardContent() {
         </section>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_312px] 2xl:grid-cols-[minmax(0,1fr)_348px]">
         <section aria-labelledby="faculty-assignments-heading" className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2
@@ -286,31 +291,24 @@ function FacultyDashboardContent() {
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-sm">
-              <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-bg/70 text-xs font-medium text-muted-fg">
-                    <th scope="col" className="px-4 py-3">Assignment</th>
-                    <th scope="col" className="px-4 py-3">Deadline</th>
-                    <th scope="col" className="px-4 py-3">Status</th>
-                    <th scope="col" className="px-4 py-3 text-right">Submissions</th>
-                    <th scope="col" className="px-4 py-3 text-right">Max</th>
-                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {items.map((asg) => {
-                    const subject = subjectById.get(asg.subject_id);
-                    const isLive = asg.status !== 'DRAFT' && asg.status !== 'SAVED';
-                    const subCount = isLive ? asg.submission_count : null;
-                    const pendingCount = asg.pending_count;
+            <>
+              <div className="space-y-3 md:hidden">
+                {items.map((asg) => {
+                  const subject = subjectById.get(asg.subject_id);
+                  const isLive = asg.status !== 'DRAFT' && asg.status !== 'SAVED';
+                  const subCount = isLive ? asg.submission_count : null;
+                  const pendingCount = asg.pending_count;
 
-                    return (
-                      <tr key={asg.id} className="transition-colors hover:bg-bg/50">
-                        <td className="px-4 py-3.5">
+                  return (
+                    <article
+                      key={asg.id}
+                      className="rounded-xl border border-border bg-surface p-4 shadow-sm space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
                           <Link
                             href={`/faculty/assignments/${asg.id}`}
-                            className="font-medium text-fg hover:text-primary transition-colors"
+                            className="block truncate font-medium text-fg hover:text-primary transition-colors"
                           >
                             {asg.title}
                           </Link>
@@ -319,71 +317,164 @@ function FacultyDashboardContent() {
                             {humanizeAssignmentType(asg.type)}
                             {asg.is_group ? ' · Group' : ''}
                           </p>
-                        </td>
-                        <td className="px-4 py-3.5">
+                        </div>
+                        <StatusBadge status={asg.status} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-fg">
+                        <div>
                           {asg.deadline &&
                           asg.status !== 'EVALUATING' &&
                           asg.status !== 'MARKS_RELEASED' ? (
                             <DeadlineChip iso={asg.deadline} />
                           ) : (
-                            <span className="text-xs text-muted-fg">—</span>
+                            <span>No active deadline</span>
                           )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusBadge status={asg.status} />
-                        </td>
-                        <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
-                          {subCount === null ? (
-                            <span className="text-xs text-muted-fg">—</span>
-                          ) : (
-                            <div>
-                              <span className="font-medium text-fg">{subCount}</span>
-                              {pendingCount > 0 ? (
-                                <p className="text-xs text-warning">
-                                  {pendingCount} pending
-                                </p>
-                              ) : null}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right tabular-nums text-fg whitespace-nowrap">
-                          {formatMarks(asg.max_marks)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            {asg.status === 'EVALUATED' ? (
-                              <Link
-                                href={`/faculty/assignments/${asg.id}/release`}
-                                className="text-sm font-medium text-success hover:underline"
-                              >
-                                Release
-                              </Link>
-                            ) : null}
+                        </div>
+                        <div className="tabular-nums">
+                          {subCount !== null ? (
+                            <span>
+                              <strong className="text-fg">{subCount}</strong> submissions
+                              {pendingCount > 0 ? ` (${pendingCount} pending)` : ''}
+                              {' · '}
+                            </span>
+                          ) : null}
+                          <span>Max {formatMarks(asg.max_marks)}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-3 border-t border-border pt-2.5">
+                        {asg.status === 'EVALUATED' ? (
+                          <Link
+                            href={`/faculty/assignments/${asg.id}/release`}
+                            className="text-sm font-medium text-success hover:underline"
+                          >
+                            Release
+                          </Link>
+                        ) : null}
+                        <Link
+                          href={`/faculty/assignments/${asg.id}/evaluation`}
+                          className="text-sm font-medium text-primary hover:underline"
+                        >
+                          Submissions
+                        </Link>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${asg.title}`}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteTarget(asg);
+                          }}
+                          className="rounded-md p-1.5 text-muted-fg transition-colors hover:bg-danger/10 hover:text-danger"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-border bg-surface shadow-sm">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-bg/70 text-xs font-medium text-muted-fg">
+                      <th scope="col" className="px-3.5 py-3">Assignment</th>
+                      <th scope="col" className="px-3 py-3 whitespace-nowrap">Deadline</th>
+                      <th scope="col" className="px-3 py-3 whitespace-nowrap">Status</th>
+                      <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">Subs</th>
+                      <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">Max</th>
+                      <th scope="col" className="px-3.5 py-3 text-right whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {items.map((asg) => {
+                      const subject = subjectById.get(asg.subject_id);
+                      const isLive = asg.status !== 'DRAFT' && asg.status !== 'SAVED';
+                      const subCount = isLive ? asg.submission_count : null;
+                      const pendingCount = asg.pending_count;
+
+                      return (
+                        <tr key={asg.id} className="transition-colors hover:bg-bg/50">
+                          <td className="px-3.5 py-3 max-w-[220px]">
                             <Link
-                              href={`/faculty/assignments/${asg.id}/evaluation`}
-                              className="text-sm font-medium text-primary hover:underline"
+                              href={`/faculty/assignments/${asg.id}`}
+                              className="block truncate font-medium text-fg hover:text-primary transition-colors"
+                              title={asg.title}
                             >
-                              Submissions
+                              {asg.title}
                             </Link>
-                            <button
-                              type="button"
-                              aria-label={`Delete ${asg.title}`}
-                              onClick={() => {
-                                setDeleteError(null);
-                                setDeleteTarget(asg);
-                              }}
-                              className="rounded-md p-1.5 text-muted-fg transition-colors hover:bg-danger/10 hover:text-danger"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            <p className="mt-0.5 truncate text-xs text-muted-fg">
+                              {subject ? `${subject.code} · ` : ''}
+                              {humanizeAssignmentType(asg.type)}
+                              {asg.is_group ? ' · Group' : ''}
+                            </p>
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            {asg.deadline &&
+                            asg.status !== 'EVALUATING' &&
+                            asg.status !== 'MARKS_RELEASED' ? (
+                              <DeadlineChip iso={asg.deadline} />
+                            ) : (
+                              <span className="text-xs text-muted-fg">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            <StatusBadge status={asg.status} />
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                            {subCount === null ? (
+                              <span className="text-xs text-muted-fg">—</span>
+                            ) : (
+                              <div>
+                                <span className="font-medium text-fg">{subCount}</span>
+                                {pendingCount > 0 ? (
+                                  <p className="text-[11px] text-warning">
+                                    {pendingCount} pending
+                                  </p>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums text-fg whitespace-nowrap">
+                            {formatMarks(asg.max_marks)}
+                          </td>
+                          <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {asg.status === 'EVALUATED' ? (
+                                <Link
+                                  href={`/faculty/assignments/${asg.id}/release`}
+                                  className="text-xs font-medium text-success hover:underline"
+                                >
+                                  Release
+                                </Link>
+                              ) : null}
+                              <Link
+                                href={`/faculty/assignments/${asg.id}/evaluation`}
+                                className="text-xs font-medium text-primary hover:underline"
+                              >
+                                Submissions
+                              </Link>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${asg.title}`}
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setDeleteTarget(asg);
+                                }}
+                                className="rounded-md p-1 text-muted-fg transition-colors hover:bg-danger/10 hover:text-danger"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
 

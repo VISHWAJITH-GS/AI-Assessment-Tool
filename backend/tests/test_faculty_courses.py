@@ -286,3 +286,239 @@ def test_import_roster_validation_errors():
     finally:
         app.dependency_overrides.clear()
 
+
+def test_search_course_students_returns_enrolled_flag_and_checks_ownership():
+    fid = uuid.uuid4()
+    cid = uuid.uuid4()
+    s1_id = uuid.uuid4()
+    s2_id = uuid.uuid4()
+
+    subject = SimpleNamespace(id=cid, code="22CS410", name="DAA", department="CSE")
+    s1 = SimpleNamespace(
+        id=s1_id,
+        name="Alice",
+        email="alice@student.tce.edu",
+        register_no="22CS001",
+        roll_no=None,
+        department="CSE",
+        section="A",
+    )
+    s2 = SimpleNamespace(
+        id=s2_id,
+        name="Bob",
+        email="bob@student.tce.edu",
+        register_no="22CS002",
+        roll_no=None,
+        department="CSE",
+        section="A",
+    )
+
+    db = MagicMock()
+
+    def query_side_effect(*models):
+        q = MagicMock()
+        q.filter.return_value = q
+        q.order_by.return_value = q
+        q.limit.return_value = q
+        first_model = models[0]
+        name = getattr(first_model, "__name__", str(first_model))
+        key = getattr(first_model, "key", None)
+        if name == "Subject":
+            q.first.return_value = subject
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=cid)
+        elif name == "User":
+            q.all.return_value = [s1, s2]
+        elif key == "student_id":
+            q.all.return_value = [(s1_id,)]
+        return q
+
+    db.query.side_effect = query_side_effect
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        client = TestClient(app)
+        res = client.get(f"/api/v1/faculty/courses/{cid}/students/search?q=22CS")
+        assert res.status_code == 200
+        items = res.json()
+        assert len(items) == 2
+        assert items[0]["register_no"] == "22CS001"
+        assert items[0]["already_enrolled"] is True
+        assert items[1]["register_no"] == "22CS002"
+        assert items[1]["already_enrolled"] is False
+
+        res_empty = client.get(f"/api/v1/faculty/courses/{cid}/students/search?q=%20%20")
+        assert res_empty.status_code == 200
+        assert res_empty.json() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_add_student_by_register_no_enrolls_idempotently_and_handles_missing():
+    fid = uuid.uuid4()
+    cid = uuid.uuid4()
+    s1_id = uuid.uuid4()
+
+    subject = SimpleNamespace(id=cid, code="22CS410", name="DAA", department="CSE")
+    s1 = SimpleNamespace(
+        id=s1_id,
+        name="Alice",
+        email="alice@student.tce.edu",
+        register_no="22CS001",
+        roll_no=None,
+        department="CSE",
+        section="A",
+    )
+
+    state = {"enrolled": False, "student_found": True}
+    added: list[object] = []
+
+    db = MagicMock()
+
+    def query_side_effect(model, *extra):
+        q = MagicMock()
+        q.filter.return_value = q
+        name = getattr(model, "__name__", str(model))
+        if name == "Subject":
+            q.first.return_value = subject
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=cid)
+        elif name == "User":
+            q.first.return_value = s1 if state["student_found"] else None
+        elif name == "Enrollment":
+            q.first.return_value = (
+                SimpleNamespace(student_id=s1_id, subject_id=cid) if state["enrolled"] else None
+            )
+        return q
+
+    def fake_add(obj):
+        added.append(obj)
+        if isinstance(obj, Enrollment):
+            state["enrolled"] = True
+
+    db.query.side_effect = query_side_effect
+    db.add.side_effect = fake_add
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        client = TestClient(app)
+
+        # First add succeeds & writes audit log
+        res1 = client.post(
+            f"/api/v1/faculty/courses/{cid}/students",
+            json={"register_no": "22CS001"},
+        )
+        assert res1.status_code == 200
+        assert res1.json()["already_enrolled"] is False
+        assert res1.json()["student"]["register_no"] == "22CS001"
+        assert sum(isinstance(x, Enrollment) for x in added) == 1
+        assert sum(isinstance(x, AuditLog) and x.action == "COURSE_STUDENT_ADD" for x in added) == 1
+
+        # Second add is idempotent
+        res2 = client.post(
+            f"/api/v1/faculty/courses/{cid}/students",
+            json={"register_no": "22CS001"},
+        )
+        assert res2.status_code == 200
+        assert res2.json()["already_enrolled"] is True
+        assert sum(isinstance(x, Enrollment) for x in added) == 1
+
+        # Missing student returns 404
+        state["student_found"] = False
+        res3 = client.post(
+            f"/api/v1/faculty/courses/{cid}/students",
+            json={"register_no": "99CS999"},
+        )
+        assert res3.status_code == 404
+        assert res3.json()["error"]["code"] == "STUDENT_NOT_FOUND"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_remove_student_from_course_and_missing_enrollment():
+    fid = uuid.uuid4()
+    cid = uuid.uuid4()
+    s1_id = uuid.uuid4()
+    subject = SimpleNamespace(id=cid, code="22CS410", name="DAA", department="CSE")
+    enrollment = SimpleNamespace(student_id=s1_id, subject_id=cid)
+    state = {"enrolled": True}
+    added: list[object] = []
+
+    db = MagicMock()
+
+    def query_side_effect(model, *extra):
+        q = MagicMock()
+        q.filter.return_value = q
+        name = getattr(model, "__name__", str(model))
+        if name == "Subject":
+            q.first.return_value = subject
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=cid)
+        elif name == "Enrollment":
+            q.first.return_value = enrollment if state["enrolled"] else None
+        return q
+
+    db.query.side_effect = query_side_effect
+    db.add.side_effect = added.append
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        client = TestClient(app)
+        res = client.delete(f"/api/v1/faculty/courses/{cid}/students/{s1_id}")
+        assert res.status_code == 204
+        db.delete.assert_called_once_with(enrollment)
+        assert any(isinstance(x, AuditLog) and x.action == "COURSE_STUDENT_REMOVE" for x in added)
+
+        state["enrolled"] = False
+        res2 = client.delete(f"/api/v1/faculty/courses/{cid}/students/{s1_id}")
+        assert res2.status_code == 404
+        assert res2.json()["error"]["code"] == "ENROLLMENT_NOT_FOUND"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_delete_course_guards_assignments_and_deletes_empty_course():
+    fid = uuid.uuid4()
+    cid = uuid.uuid4()
+    subject = SimpleNamespace(id=cid, code="22CS410", name="DAA", department="CSE")
+    state = {"has_assignment": True}
+    added: list[object] = []
+
+    db = MagicMock()
+
+    def query_side_effect(model, *extra):
+        q = MagicMock()
+        q.filter.return_value = q
+        name = getattr(model, "__name__", str(model))
+        cls_name = getattr(getattr(model, "class_", None), "__name__", "")
+        if name == "Subject":
+            q.first.return_value = subject
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=cid)
+        elif cls_name == "Assignment":
+            q.first.return_value = (uuid.uuid4(),) if state["has_assignment"] else None
+        return q
+
+    db.query.side_effect = query_side_effect
+    db.add.side_effect = added.append
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        client = TestClient(app)
+        res_blocked = client.delete(f"/api/v1/faculty/courses/{cid}")
+        assert res_blocked.status_code == 409
+        assert res_blocked.json()["error"]["code"] == "COURSE_HAS_ASSIGNMENTS"
+        db.delete.assert_not_called()
+
+        state["has_assignment"] = False
+        res_ok = client.delete(f"/api/v1/faculty/courses/{cid}")
+        assert res_ok.status_code == 204
+        db.delete.assert_called_once_with(subject)
+        assert any(isinstance(x, AuditLog) and x.action == "COURSE_DELETE" for x in added)
+    finally:
+        app.dependency_overrides.clear()
+
+

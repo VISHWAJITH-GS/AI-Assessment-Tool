@@ -1,10 +1,13 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.deps import get_db
 from app.schemas.courses import (
+    CourseStudentAddOut,
+    CourseStudentAddRequest,
+    CourseStudentSearchOut,
     FacultyCourseCreate,
     FacultyCourseDetailOut,
     FacultyCourseOut,
@@ -50,6 +53,45 @@ def get_course_detail(
     db: Session = Depends(get_db),
 ):
     return svc.get_faculty_course_detail(db, uuid.UUID(user["id"]), course_id)
+
+
+@router.delete("/courses/{course_id}", status_code=204)
+def delete_course(
+    course_id: uuid.UUID,
+    user: dict = Depends(require_role("FACULTY")),
+    db: Session = Depends(get_db),
+):
+    svc.delete_faculty_course(db, uuid.UUID(user["id"]), course_id)
+
+
+@router.get("/courses/{course_id}/students/search", response_model=list[CourseStudentSearchOut])
+def search_course_students(
+    course_id: uuid.UUID,
+    q: str = Query("", min_length=0, max_length=64),
+    user: dict = Depends(require_role("FACULTY")),
+    db: Session = Depends(get_db),
+):
+    return svc.search_students_for_course(db, uuid.UUID(user["id"]), course_id, q)
+
+
+@router.post("/courses/{course_id}/students", response_model=CourseStudentAddOut)
+def add_course_student(
+    course_id: uuid.UUID,
+    body: CourseStudentAddRequest,
+    user: dict = Depends(require_role("FACULTY")),
+    db: Session = Depends(get_db),
+):
+    return svc.add_student_to_course(db, uuid.UUID(user["id"]), course_id, body)
+
+
+@router.delete("/courses/{course_id}/students/{student_id}", status_code=204)
+def remove_course_student(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    user: dict = Depends(require_role("FACULTY")),
+    db: Session = Depends(get_db),
+):
+    svc.remove_student_from_course(db, uuid.UUID(user["id"]), course_id, student_id)
 
 
 @router.post("/courses/{course_id}/students/import", response_model=RosterImportResultOut)

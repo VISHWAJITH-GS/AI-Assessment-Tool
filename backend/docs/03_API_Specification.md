@@ -48,6 +48,10 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `GET /faculty/courses` | List courses (`subjects`) taught by the signed-in faculty member with counts. |
 | `POST /faculty/courses` | Create a course (`code`, `name`, `department`), map `faculty_subjects`, and write `audit_log`. |
 | `GET /faculty/courses/{course_id}` | Return course detail and enrolled active students for a taught course. |
+| `DELETE /faculty/courses/{course_id}` | Delete a taught course (if it has no assignments) and write `audit_log`. |
+| `GET /faculty/courses/{course_id}/students/search` | Search existing active students by register number (`q`). |
+| `POST /faculty/courses/{course_id}/students` | Enroll an existing active student by `register_no` or `student_id`. |
+| `DELETE /faculty/courses/{course_id}/students/{student_id}` | Remove a student enrollment from the course and write `audit_log`. |
 | `POST /faculty/courses/{course_id}/students/import` | Parse `.xlsx` roster (`email` header) and add-only enroll existing active students. |
 
 ### Assignments (`app/api/assignments.py`) — Requires `FACULTY` (+ `teaches_subject`)

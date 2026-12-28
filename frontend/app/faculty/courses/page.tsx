@@ -2,22 +2,31 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight, BookOpen, FileText, Plus, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, Plus, Trash2, Users } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { useCreateFacultyCourse, useFacultyCourses } from '@/lib/queries/faculty';
+import {
+  useCreateFacultyCourse,
+  useDeleteFacultyCourse,
+  useFacultyCourses,
+  type FacultyCourseOut,
+} from '@/lib/queries/faculty';
 
 export default function FacultyCoursesPage() {
   const { data: courses = [], isLoading, isError, error, refetch } = useFacultyCourses();
   const createCourse = useCreateFacultyCourse();
+  const deleteCourse = useDeleteFacultyCourse();
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [department, setDepartment] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [createdBanner, setCreatedBanner] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FacultyCourseOut | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -96,9 +105,8 @@ export default function FacultyCoursesPage() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {courses.map((course) => (
-                <Link
+                <article
                   key={course.id}
-                  href={`/faculty/courses/${course.id}`}
                   className="group flex flex-col justify-between rounded-xl border border-border bg-surface p-5 shadow-sm transition-colors hover:border-primary/50"
                 >
                   <div className="space-y-2">
@@ -107,13 +115,28 @@ export default function FacultyCoursesPage() {
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         {course.code}
                       </span>
-                      {course.department && (
-                        <span className="text-xs text-muted-fg">{course.department}</span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {course.department && (
+                          <span className="text-xs text-muted-fg">{course.department}</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Delete course ${course.code}`}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteTarget(course);
+                          }}
+                          className="rounded-md p-1 text-muted-fg transition-colors hover:bg-danger/10 hover:text-danger"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                    <h3 className="font-heading text-base font-semibold text-fg group-hover:text-primary transition-colors">
-                      {course.name}
-                    </h3>
+                    <Link href={`/faculty/courses/${course.id}`} className="block">
+                      <h3 className="font-heading text-base font-semibold text-fg group-hover:text-primary transition-colors">
+                        {course.name}
+                      </h3>
+                    </Link>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-fg">
@@ -128,15 +151,18 @@ export default function FacultyCoursesPage() {
                         {course.assignment_count === 1 ? 'assignment' : 'assignments'}
                       </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 font-medium text-primary">
+                    <Link
+                      href={`/faculty/courses/${course.id}`}
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
                       Manage
                       <ArrowRight
                         className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
                         aria-hidden="true"
                       />
-                    </span>
+                    </Link>
                   </div>
-                </Link>
+                </article>
               ))}
             </div>
           )}
@@ -226,6 +252,33 @@ export default function FacultyCoursesPage() {
           </form>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete "${deleteTarget?.code ?? ''} ${deleteTarget?.name ?? 'course'}"?`}
+        description="This removes the course and its student enrollments. Courses with existing assignments cannot be deleted until those assignments are removed."
+        confirmLabel="Delete course"
+        pending={deleteCourse.isPending}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleteCourse.isPending) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleteError(null);
+          try {
+            await deleteCourse.mutateAsync(deleteTarget.id);
+            setDeleteTarget(null);
+          } catch (err) {
+            setDeleteError(
+              err instanceof Error ? err.message : 'Unable to delete course.'
+            );
+          }
+        }}
+      />
     </div>
   );
 }
