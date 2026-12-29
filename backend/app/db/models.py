@@ -187,6 +187,12 @@ class Assignment(TimestampMixin, Base):
         back_populates="assignment", cascade="all, delete-orphan"
     )
 
+    @property
+    def required_files(self) -> list[dict]:
+        cfg = self.config_json or {}
+        raw = cfg.get("required_files") if isinstance(cfg, dict) else None
+        return list(raw) if isinstance(raw, list) else []
+
 
 class RubricCriterion(TimestampMixin, Base):
     __tablename__ = "rubric_criteria"
@@ -317,6 +323,33 @@ class Submission(TimestampMixin, Base):
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     extraction_quality: Mapped[str | None] = mapped_column(Text, nullable=True)
     gform_response_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    files: Mapped[list["SubmissionFile"]] = relationship(
+        back_populates="submission",
+        cascade="all, delete-orphan",
+        order_by="SubmissionFile.created_at.asc()",
+    )
+
+
+class SubmissionFile(Base):
+    __tablename__ = "submission_files"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    submission_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("submissions.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    original_filename: Mapped[str] = mapped_column(Text, nullable=False)
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    extraction_quality: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    submission: Mapped["Submission"] = relationship(back_populates="files")
 
 
 class Evaluation(TimestampMixin, Base):

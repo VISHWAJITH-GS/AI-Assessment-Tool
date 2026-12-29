@@ -11,6 +11,7 @@ from app.schemas.courses import (
     FacultyCourseCreate,
     FacultyCourseDetailOut,
     FacultyCourseOut,
+    FacultyCourseUpdate,
     RosterImportResultOut,
 )
 from app.schemas.faculty import FacultyDashboardOut
@@ -53,6 +54,16 @@ def get_course_detail(
     db: Session = Depends(get_db),
 ):
     return svc.get_faculty_course_detail(db, uuid.UUID(user["id"]), course_id)
+
+
+@router.patch("/courses/{course_id}", response_model=FacultyCourseOut)
+def update_course(
+    course_id: uuid.UUID,
+    body: FacultyCourseUpdate,
+    user: dict = Depends(require_role("FACULTY")),
+    db: Session = Depends(get_db),
+):
+    return svc.update_faculty_course(db, uuid.UUID(user["id"]), course_id, body)
 
 
 @router.delete("/courses/{course_id}", status_code=204)

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.db.models import (
@@ -17,6 +17,7 @@ from app.db.models import (
     GroupMember,
     Subject,
     Submission,
+    SubmissionFile,
     SubmissionStatus,
     User,
 )
@@ -91,7 +92,11 @@ def _get_student_group_id(db: Session, student_id: uuid.UUID, assignment_id: uui
 
 
 def get_student_attempts(db: Session, student_id: uuid.UUID, assignment: Assignment) -> list[Submission]:
-    q = db.query(Submission).filter(Submission.assignment_id == assignment.id)
+    q = (
+        db.query(Submission)
+        .options(selectinload(Submission.files))
+        .filter(Submission.assignment_id == assignment.id)
+    )
     if assignment.is_group:
         group_id = _get_student_group_id(db, student_id, assignment.id)
         if not group_id:
@@ -143,15 +148,25 @@ def get_student_assignment_view(db: Session, student_id: uuid.UUID, assignment_i
     }
 
 
-def create_submission(
+def create_submission_files(
     db: Session,
     storage: Storage,
     student_id: uuid.UUID,
     assignment_id: uuid.UUID,
-    filename: str,
-    file_obj: BinaryIO,
-    size_bytes: int,
+    uploaded_items: list[tuple[str, str, BinaryIO, int]],
 ) -> Submission:
+    """Create a submission attempt containing one or more labeled files."""
+    if not uploaded_items:
+        raise HTTPException(
+            400,
+            detail={"error": {"code": "VALIDATION_ERROR", "message": "Attach at least one file to submit."}},
+        )
+    if len(uploaded_items) > 10:
+        raise HTTPException(
+            400,
+            detail={"error": {"code": "TOO_MANY_FILES", "message": "At most 10 files can be uploaded per attempt."}},
+        )
+
     assignment = _get_student_assignment(db, student_id, assignment_id)
     if assignment.status not in {AssignmentStatus.PUBLISHED, AssignmentStatus.CLOSED}:
         raise HTTPException(409, detail={"error": {"code": "SUBMISSIONS_CLOSED", "message": "Assignment is no longer accepting submissions."}})
@@ -160,13 +175,35 @@ def create_submission(
     if assignment.deadline and not penalty.accepts_submission(now, assignment.deadline, assignment.hard_cutoff_days):
         raise HTTPException(409, detail={"error": {"code": "DEADLINE_PASSED", "message": "Hard cutoff deadline has passed."}})
 
-    ext = Path(filename).suffix.lower()
-    if ext not in ALLOWED_SUBMISSION_EXTS:
-        raise HTTPException(400, detail={"error": {"code": "INVALID_FILE_TYPE", "message": "Only .pdf and .docx files are accepted."}})
-
     max_bytes = get_settings().max_upload_mb * 1024 * 1024
-    if size_bytes > max_bytes:
-        raise HTTPException(413, detail={"error": {"code": "FILE_TOO_LARGE", "message": "File exceeds 20 MB limit."}})
+    normalized_items: list[tuple[str, str, str, BinaryIO]] = []
+    for idx, (label, filename, file_obj, size_bytes) in enumerate(uploaded_items, start=1):
+        ext = Path(filename).suffix.lower()
+        if ext not in ALLOWED_SUBMISSION_EXTS:
+            raise HTTPException(400, detail={"error": {"code": "INVALID_FILE_TYPE", "message": "Only .pdf and .docx files are accepted."}})
+        if size_bytes > max_bytes:
+            raise HTTPException(413, detail={"error": {"code": "FILE_TOO_LARGE", "message": f"File '{filename}' exceeds {get_settings().max_upload_mb} MB limit."}})
+        clean_label = (label or "").strip() or f"File {idx}"
+        normalized_items.append((clean_label, filename, ext, file_obj))
+
+    required_slots = assignment.required_files
+    if required_slots:
+        provided_labels = {lbl.lower() for lbl, _, _, _ in normalized_items}
+        missing = [
+            slot["label"]
+            for slot in required_slots
+            if slot.get("required", True) and str(slot.get("label", "")).strip().lower() not in provided_labels
+        ]
+        if missing:
+            raise HTTPException(
+                400,
+                detail={
+                    "error": {
+                        "code": "MISSING_REQUIRED_FILES",
+                        "message": f"Missing required file(s): {', '.join(missing)}.",
+                    }
+                },
+            )
 
     group_id: uuid.UUID | None = None
     owner_student_id: uuid.UUID | None = None
@@ -196,12 +233,20 @@ def create_submission(
 
     hrs = penalty.hours_late(now, assignment.deadline) if assignment.deadline else 0.0
     submission_id = uuid.uuid4()
-    key = f"storage/{assignment.id}/{submission_id}/{attempt_no}{ext}"
-    storage.save(key, file_obj)
 
     rounded_hrs = Decimal(str(round(hrs, 2)))
     if hrs > 0 and rounded_hrs == 0:
         rounded_hrs = Decimal("0.01")
+
+    saved_keys: list[tuple[str, str, str]] = []
+    for idx, (clean_label, orig_name, ext, file_obj) in enumerate(normalized_items, start=1):
+        key = (
+            f"storage/{assignment.id}/{submission_id}/{attempt_no}{ext}"
+            if len(normalized_items) == 1
+            else f"storage/{assignment.id}/{submission_id}/{attempt_no}_{idx}{ext}"
+        )
+        storage.save(key, file_obj)
+        saved_keys.append((clean_label, orig_name, key))
 
     submission = Submission(
         id=submission_id,
@@ -214,19 +259,51 @@ def create_submission(
         submitted_at=now,
         is_late=hrs > 0,
         hours_late=rounded_hrs,
-        file_path=key,
+        file_path=saved_keys[0][2],
     )
     db.add(submission)
     db.flush()
+
+    file_rows: list[SubmissionFile] = []
+    for clean_label, orig_name, key in saved_keys:
+        sf = SubmissionFile(
+            submission_id=submission.id,
+            label=clean_label,
+            file_path=key,
+            original_filename=orig_name,
+        )
+        db.add(sf)
+        file_rows.append(sf)
+    db.flush()
+    submission.files = file_rows
+
     write_audit(
         db,
         actor_id=student_id,
         action="SUBMISSION_CREATE",
         entity="submissions",
         entity_id=submission.id,
-        after={"attempt_no": attempt_no, "is_late": submission.is_late},
+        after={"attempt_no": attempt_no, "is_late": submission.is_late, "file_count": len(file_rows)},
     )
     return submission
+
+
+def create_submission(
+    db: Session,
+    storage: Storage,
+    student_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    filename: str,
+    file_obj: BinaryIO,
+    size_bytes: int,
+) -> Submission:
+    return create_submission_files(
+        db,
+        storage,
+        student_id,
+        assignment_id,
+        [("Submission File", filename, file_obj, size_bytes)],
+    )
 
 
 def create_group(db: Session, student_id: uuid.UUID, assignment_id: uuid.UUID, name: str) -> Group:

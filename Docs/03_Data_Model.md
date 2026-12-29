@@ -143,6 +143,17 @@ CREATE TABLE submissions (
   CHECK (student_id IS NOT NULL OR group_id IS NOT NULL)
 );
 
+CREATE TABLE submission_files (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id uuid NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+  label text NOT NULL,
+  file_path text NOT NULL,
+  original_filename text NOT NULL,
+  extracted_text text,
+  extraction_quality text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE evaluations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   submission_id uuid NOT NULL REFERENCES submissions(id),

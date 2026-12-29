@@ -3,7 +3,6 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { CheckCheck, Download, Play, Send } from 'lucide-react';
-import { exportSubmissionsToExcelCsv } from '@/lib/export-csv';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatMarks } from '@/format';
 import {
+  assignmentExcelExportUrl,
   useAssignmentSubmissions,
   useBulkApprove,
   useFacultyAssignment,
@@ -114,21 +114,12 @@ export default function EvaluationDashboardPage({
               Release marks
             </Button>
           </Link>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={submissions.length === 0}
-            onClick={() =>
-              exportSubmissionsToExcelCsv(
-                assignment?.title ?? 'assignment',
-                assignment?.max_marks ?? 0,
-                submissions
-              )
-            }
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export Excel
-          </Button>
+          <a href={assignmentExcelExportUrl(id)}>
+            <Button type="button" variant="outline">
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export Excel
+            </Button>
+          </a>
         </div>
       </div>
 

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   CheckCircle2,
+  Edit,
   FileSpreadsheet,
   Plus,
   Search,
@@ -28,6 +29,7 @@ import {
   useImportCourseRoster,
   useRemoveCourseStudent,
   useSearchCourseStudents,
+  useUpdateFacultyCourse,
   type EnrolledStudentOut,
   type RosterImportResultOut,
 } from '@/lib/queries/faculty';
@@ -44,6 +46,13 @@ export default function FacultyCourseDetailPage({
   const addStudent = useAddCourseStudent(id);
   const removeStudent = useRemoveCourseStudent(id);
   const deleteCourse = useDeleteFacultyCourse();
+  const updateCourse = useUpdateFacultyCourse(id);
+
+  const [editingCourse, setEditingCourse] = useState(false);
+  const [editCode, setEditCode] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editDept, setEditDept] = useState('');
+  const [editCourseError, setEditCourseError] = useState<string | null>(null);
 
   const [regQuery, setRegQuery] = useState('');
   const [addFeedback, setAddFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -63,7 +72,26 @@ export default function FacultyCourseDetailPage({
 
   if (isLoading) return <CardSkeletonList count={3} />;
   if (isError || !course) {
-    return (
+    async function handleSaveCourseEdit(e: FormEvent) {
+    e.preventDefault();
+    setEditCourseError(null);
+    if (!editCode.trim() || !editName.trim()) {
+      setEditCourseError('Course code and course name are required.');
+      return;
+    }
+    try {
+      await updateCourse.mutateAsync({
+        code: editCode.trim(),
+        name: editName.trim(),
+        department: editDept.trim() || null,
+      });
+      setEditingCourse(false);
+    } catch (err) {
+      setEditCourseError(err instanceof Error ? err.message : 'Unable to update course.');
+    }
+  }
+
+  return (
       <ErrorState
         message={error instanceof Error ? error.message : 'Unable to load course.'}
         onRetry={() => refetch()}
@@ -74,7 +102,26 @@ export default function FacultyCourseDetailPage({
   const query = search.trim().toLowerCase();
   const filteredStudents = course.students.filter((st) => {
     if (!query) return true;
-    return (
+    async function handleSaveCourseEdit(e: FormEvent) {
+    e.preventDefault();
+    setEditCourseError(null);
+    if (!editCode.trim() || !editName.trim()) {
+      setEditCourseError('Course code and course name are required.');
+      return;
+    }
+    try {
+      await updateCourse.mutateAsync({
+        code: editCode.trim(),
+        name: editName.trim(),
+        department: editDept.trim() || null,
+      });
+      setEditingCourse(false);
+    } catch (err) {
+      setEditCourseError(err instanceof Error ? err.message : 'Unable to update course.');
+    }
+  }
+
+  return (
       st.name.toLowerCase().includes(query) ||
       st.email.toLowerCase().includes(query) ||
       (st.register_no?.toLowerCase().includes(query) ?? false) ||
@@ -126,6 +173,25 @@ export default function FacultyCourseDetailPage({
     void handleAddStudent({ register_no: trimmed });
   }
 
+  async function handleSaveCourseEdit(e: FormEvent) {
+    e.preventDefault();
+    setEditCourseError(null);
+    if (!editCode.trim() || !editName.trim()) {
+      setEditCourseError('Course code and course name are required.');
+      return;
+    }
+    try {
+      await updateCourse.mutateAsync({
+        code: editCode.trim(),
+        name: editName.trim(),
+        department: editDept.trim() || null,
+      });
+      setEditingCourse(false);
+    } catch (err) {
+      setEditCourseError(err instanceof Error ? err.message : 'Unable to update course.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <nav aria-label="Breadcrumb" className="text-xs text-muted-fg">
@@ -167,6 +233,20 @@ export default function FacultyCourseDetailPage({
               type="button"
               variant="outline"
               onClick={() => {
+                setEditCode(course.code);
+                setEditName(course.name);
+                setEditDept(course.department ?? '');
+                setEditCourseError(null);
+                setEditingCourse((v) => !v);
+              }}
+            >
+              <Edit className="h-4 w-4" aria-hidden="true" />
+              Edit course
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
                 setDeleteCourseError(null);
                 setConfirmDeleteCourse(true);
               }}
@@ -177,6 +257,70 @@ export default function FacultyCourseDetailPage({
             </Button>
           </div>
         </div>
+
+        {editingCourse && (
+          <form
+            onSubmit={handleSaveCourseEdit}
+            className="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-3"
+          >
+            <div>
+              <label htmlFor="edit-course-code" className="block text-xs font-medium text-fg">
+                Course code
+              </label>
+              <input
+                id="edit-course-code"
+                type="text"
+                required
+                value={editCode}
+                onChange={(e) => setEditCode(e.target.value)}
+                className="mt-1 w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm text-fg"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-course-name" className="block text-xs font-medium text-fg">
+                Course name
+              </label>
+              <input
+                id="edit-course-name"
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="mt-1 w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm text-fg"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-course-dept" className="block text-xs font-medium text-fg">
+                Department
+              </label>
+              <input
+                id="edit-course-dept"
+                type="text"
+                value={editDept}
+                onChange={(e) => setEditDept(e.target.value)}
+                className="mt-1 w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm text-fg"
+              />
+            </div>
+            {editCourseError && (
+              <p role="alert" className="sm:col-span-3 text-xs text-danger">
+                {editCourseError}
+              </p>
+            )}
+            <div className="sm:col-span-3 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingCourse(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={updateCourse.isPending}>
+                {updateCourse.isPending ? 'Saving...' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        )}
       </header>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">

@@ -48,7 +48,24 @@ export function AttemptHistory({ attempts }: AttemptHistoryProps) {
                 </p>
               </div>
 
-              {attempt.file_path ? (
+              {attempt.files && attempt.files.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {attempt.files.map((f) => (
+                    <a
+                      key={f.id}
+                      href={`${API_BASE}/submissions/${attempt.id}/files/${f.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-bg"
+                    >
+                      <Download className="h-3.5 w-3.5 text-muted-fg" aria-hidden="true" />
+                      <span>
+                        {f.label}: {f.original_filename}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ) : attempt.file_path ? (
                 <a
                   href={`${API_BASE}/submissions/${attempt.id}/file`}
                   target="_blank"

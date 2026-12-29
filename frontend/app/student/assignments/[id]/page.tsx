@@ -198,6 +198,7 @@ export default function StudentAssignmentDetailPage() {
               <SubmitPanel
                 assignmentId={assignment.id}
                 acceptsSubmission={penalty_preview.accepts_submission}
+                requiredFiles={assignment.required_files ?? []}
                 latestAttempt={attempts[0] ?? null}
                 closureReason={penalty_preview.closure_reason}
               />

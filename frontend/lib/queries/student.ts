@@ -49,9 +49,15 @@ export function useMySubmissions(assignmentId: string, enabled = true) {
 export function useSubmitAssignment(assignmentId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: (items: File | { label: string; file: File }[]) => {
       const form = new FormData();
-      form.append('file', file);
+      const list = Array.isArray(items)
+        ? items
+        : [{ label: 'Submission File', file: items }];
+      for (const entry of list) {
+        form.append('files', entry.file);
+        form.append('labels', entry.label);
+      }
       return api.upload<SubmissionOut>(`/assignments/${assignmentId}/submissions`, form);
     },
     onSuccess: () => {

@@ -10,6 +10,12 @@ class FacultyCourseCreate(BaseModel):
     department: str | None = None
 
 
+class FacultyCourseUpdate(BaseModel):
+    code: str | None = None
+    name: str | None = None
+    department: str | None = None
+
+
 class FacultyCourseOut(BaseModel):
     id: uuid.UUID
     code: str

@@ -29,6 +29,7 @@ export default function SubmissionReviewPage({
   const reEvaluate = useReEvaluateSubmission(id, sid);
   const [msg, setMsg] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'document' | 'text'>('document');
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
 
   if (isLoading) return <CardSkeletonList count={3} />;
   if (isError || !sub) {
@@ -42,8 +43,16 @@ export default function SubmissionReviewPage({
 
   const scores = sub.evaluation?.scores ?? [];
   const markRow = sub.marks?.[0];
-  const fileUrl = sub.file_path ? submissionFileUrl(sub.id) : null;
-  const isPdf = Boolean(sub.file_path?.toLowerCase().endsWith('.pdf'));
+  const subFiles = sub.files ?? [];
+  const activeFile =
+    subFiles.find((f) => f.id === selectedFileId) ?? subFiles[0] ?? null;
+  const fileUrl = activeFile
+    ? submissionFileUrl(sub.id, activeFile.id)
+    : sub.file_path
+      ? submissionFileUrl(sub.id)
+      : null;
+  const activeFileName = activeFile?.original_filename ?? sub.file_path ?? '';
+  const isPdf = Boolean(activeFileName.toLowerCase().endsWith('.pdf'));
   const isEmptyDoc = sub.extraction_quality === 'EMPTY';
   const evalFailed = sub.evaluation?.status === 'FAILED' || sub.status === 'EVAL_FAILED';
   const isEvaluating =
@@ -189,7 +198,7 @@ export default function SubmissionReviewPage({
         <section className="rounded-lg border border-border bg-surface p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-heading text-base font-semibold text-secondary">
-              Submitted document
+              Submitted document{subFiles.length > 1 ? `s (${subFiles.length})` : ''}
             </h2>
             {isPdf && fileUrl && (
               <div className="inline-flex rounded-md border border-border bg-bg p-0.5 text-xs">
@@ -218,6 +227,46 @@ export default function SubmissionReviewPage({
               </div>
             )}
           </div>
+
+          {subFiles.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {subFiles.map((f) => {
+                const isSelected = activeFile?.id === f.id;
+                return (
+                  <div
+                    key={f.id}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs ${
+                      isSelected
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-bg text-fg'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFileId(f.id);
+                        if (f.original_filename.toLowerCase().endsWith('.pdf')) {
+                          setViewMode('document');
+                        }
+                      }}
+                      className="font-medium hover:underline"
+                    >
+                      {f.label}: {f.original_filename}
+                    </button>
+                    <a
+                      href={submissionFileUrl(sub.id, f.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Download ${f.label}`}
+                      className="text-muted-fg hover:text-fg"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {isPdf && fileUrl && viewMode === 'document' ? (
             <iframe

@@ -41,6 +41,11 @@ class SampleDocumentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RequiredFileSlot(BaseModel):
+    label: str
+    required: bool = True
+
+
 class AssignmentCreate(BaseModel):
     subject_id: uuid.UUID
     type: AssignmentType
@@ -55,6 +60,7 @@ class AssignmentCreate(BaseModel):
     late_penalty_cap: Decimal = Decimal("100")
     hard_cutoff_days: int | None = None
     show_ai_label: bool = False
+    required_files: list[RequiredFileSlot] = Field(default_factory=list)
     config_json: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -70,6 +76,7 @@ class AssignmentUpdate(BaseModel):
     late_penalty_cap: Decimal | None = None
     hard_cutoff_days: int | None = None
     show_ai_label: bool | None = None
+    required_files: list[RequiredFileSlot] | None = None
     config_json: dict[str, Any] | None = None
 
 
@@ -91,6 +98,7 @@ class AssignmentOut(BaseModel):
     hard_cutoff_days: int | None
     show_ai_label: bool
     rubric_version: int
+    required_files: list[RequiredFileSlot] = Field(default_factory=list)
     config_json: dict[str, Any]
     created_at: datetime
     updated_at: datetime

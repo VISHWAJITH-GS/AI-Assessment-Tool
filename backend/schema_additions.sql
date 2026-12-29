@@ -47,3 +47,15 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS designation text;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_email_tce_check;
 ALTER TABLE users ADD CONSTRAINT users_email_tce_check
   CHECK (email LIKE '%@tce.edu' OR email LIKE '%@student.tce.edu');
+
+-- 8. Labeled multi-file support per submission attempt.
+CREATE TABLE IF NOT EXISTS submission_files (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id uuid NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+  label text NOT NULL,
+  file_path text NOT NULL,
+  original_filename text NOT NULL,
+  extracted_text text,
+  extraction_quality text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -3,7 +3,7 @@
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { formatDateTime, formatMarks, humanizeAssignmentType } from '@/format';
-import type { SubjectOut } from '@/lib/types';
+import type { RequiredFileSlot, SubjectOut } from '@/lib/types';
 import type { AssignmentStatus } from '@/status';
 
 export interface ReviewRubricItem {
@@ -21,9 +21,11 @@ export interface AssignmentReviewProps {
   deadline: string;
   maxMarks: number;
   latePenaltyPerDay: number;
+  latePenaltyCap: number;
   hardCutoffDays: number | '';
   isGroup: boolean;
   maxGroupSize: number;
+  requiredFiles: RequiredFileSlot[];
   rubric: ReviewRubricItem[];
   rubricTotal: number;
   rubricMatches: boolean;
@@ -44,9 +46,11 @@ export function AssignmentReviewStep({
   deadline,
   maxMarks,
   latePenaltyPerDay,
+  latePenaltyCap,
   hardCutoffDays,
   isGroup,
   maxGroupSize,
+  requiredFiles,
   rubric,
   rubricTotal,
   rubricMatches,
@@ -100,7 +104,7 @@ export function AssignmentReviewStep({
               <dt className="text-xs text-muted-fg">Late penalty</dt>
               <dd className="font-medium text-fg tabular-nums">
                 {Number(latePenaltyPerDay) > 0
-                  ? `${formatMarks(latePenaltyPerDay)} marks/day`
+                  ? `${formatMarks(latePenaltyPerDay)}%/day (cap ${formatMarks(latePenaltyCap)}%)`
                   : 'No late penalty'}
               </dd>
             </div>
@@ -110,10 +114,20 @@ export function AssignmentReviewStep({
                 {hardCutoffDays === '' ? 'No cutoff' : `${hardCutoffDays} days`}
               </dd>
             </div>
-            <div className="col-span-2">
+            <div>
               <dt className="text-xs text-muted-fg">Submission mode</dt>
               <dd className="font-medium text-fg">
                 {isGroup ? `Group assignment (max ${maxGroupSize} per team)` : 'Individual'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-fg">Required files</dt>
+              <dd className="font-medium text-fg">
+                {requiredFiles.length > 0
+                  ? requiredFiles
+                      .map((f) => `${f.label || 'Untitled'}${f.required ? '' : ' (optional)'}`)
+                      .join(', ')
+                  : 'Any PDF / DOCX'}
               </dd>
             </div>
           </dl>

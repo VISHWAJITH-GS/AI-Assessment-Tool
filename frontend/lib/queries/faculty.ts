@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API_BASE } from '@/api';
-import type { SubjectOut } from '@/lib/types';
+import type { RequiredFileSlot, SubjectOut, SubmissionFileOut } from '@/lib/types';
 import type { AssignmentStatus } from '@/status';
 
 export interface FacultyAssignmentOut {
@@ -23,6 +23,7 @@ export interface FacultyAssignmentOut {
   hard_cutoff_days: number | null;
   show_ai_label: boolean;
   rubric_version: number;
+  required_files?: RequiredFileSlot[];
   created_at: string;
   updated_at: string;
 }
@@ -95,6 +96,7 @@ export interface FacultySubmissionDetailOut {
     notes?: string | null;
     scores: CriterionScoreOut[];
   } | null;
+  files?: SubmissionFileOut[];
   marks: {
     id: string;
     raw_total: string;
@@ -228,6 +230,20 @@ export function useFacultyCourseDetail(courseId: string) {
   });
 }
 
+export function useUpdateFacultyCourse(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { code?: string; name?: string; department?: string | null }) =>
+      api.patch<FacultyCourseOut>(`/faculty/courses/${courseId}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses'] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'courses', courseId] });
+      qc.invalidateQueries({ queryKey: ['me', 'subjects'] });
+      qc.invalidateQueries({ queryKey: ['faculty', 'dashboard'] });
+    },
+  });
+}
+
 export function useImportCourseRoster(courseId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -354,8 +370,11 @@ export function useUpdateRubric(id: string) {
   return useMutation({
     mutationFn: (
       arg:
-        | { assignmentId?: string; criteria: { name: string; max_marks: number; levels_json: unknown[] }[] }
-        | { name: string; max_marks: number; levels_json: unknown[] }[]
+        | {
+            assignmentId?: string;
+            criteria: { name: string; description?: string | null; max_marks: number; levels_json: unknown[] }[];
+          }
+        | { name: string; description?: string | null; max_marks: number; levels_json: unknown[] }[]
     ) => {
       const isArray = Array.isArray(arg);
       const targetId = isArray ? id : (arg.assignmentId ?? id);
@@ -419,8 +438,14 @@ export function useAssignmentSubmissions(id: string) {
   });
 }
 
-export function submissionFileUrl(sid: string): string {
-  return `${API_BASE}/submissions/${sid}/file`;
+export function submissionFileUrl(sid: string, fileId?: string): string {
+  return fileId
+    ? `${API_BASE}/submissions/${sid}/files/${fileId}`
+    : `${API_BASE}/submissions/${sid}/file`;
+}
+
+export function assignmentExcelExportUrl(assignmentId: string): string {
+  return `${API_BASE}/assignments/${assignmentId}/export`;
 }
 
 export function useSubmissionDetail(sid: string) {

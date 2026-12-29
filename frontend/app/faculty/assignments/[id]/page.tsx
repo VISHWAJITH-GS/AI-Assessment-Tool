@@ -4,7 +4,6 @@ import { use, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download, Edit, Eye, Play, Send, Trash2, UploadCloud } from 'lucide-react';
-import { exportSubmissionsToExcelCsv } from '@/lib/export-csv';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
@@ -13,6 +12,7 @@ import { DeadlineChip } from '@/components/ui/DeadlineChip';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDateTime, formatMarks, humanizeAssignmentType } from '@/format';
 import {
+  assignmentExcelExportUrl,
   useAssignmentSubmissions,
   useDeleteAssignment,
   useFacultyAssignment,
@@ -114,17 +114,12 @@ export default function AssignmentOverviewPage({
               Release marks
             </Button>
           </Link>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={subsLoading || submissions.length === 0}
-            onClick={() =>
-              exportSubmissionsToExcelCsv(assignment.title, assignment.max_marks, submissions)
-            }
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export Excel
-          </Button>
+          <a href={assignmentExcelExportUrl(assignment.id)}>
+            <Button type="button" variant="outline">
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export Excel
+            </Button>
+          </a>
           <Button
             type="button"
             variant="outline"
@@ -167,7 +162,7 @@ export default function AssignmentOverviewPage({
               <dd className="font-medium text-fg">
                 {Number(assignment.late_penalty_per_day) === 0
                   ? 'No late penalty'
-                  : `${formatMarks(assignment.late_penalty_per_day)} marks/day`}
+                  : `${formatMarks(assignment.late_penalty_per_day)}%/day (cap ${formatMarks(assignment.late_penalty_cap)}%)`}
               </dd>
             </div>
             <div>
@@ -176,6 +171,16 @@ export default function AssignmentOverviewPage({
                 {assignment.is_group ? `Group (max ${assignment.max_group_size})` : 'Individual'}
               </dd>
             </div>
+            {(assignment.required_files?.length ?? 0) > 0 && (
+              <div className="col-span-2">
+                <dt className="text-xs text-muted-fg">Required files</dt>
+                <dd className="font-medium text-fg">
+                  {assignment.required_files
+                    ?.map((f) => `${f.label}${f.required ? '' : ' (optional)'}`)
+                    .join(', ')}
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
 

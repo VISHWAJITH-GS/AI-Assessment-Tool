@@ -1,9 +1,12 @@
+import io
 import logging
+import re
 import uuid
 from pathlib import Path
 
+import openpyxl
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -12,14 +15,18 @@ logger = logging.getLogger("app.api.review")
 from app.db.models import (
     Assignment,
     CriterionScore,
+    Enrollment,
     EvalStatus,
     Evaluation,
     Group,
     GroupMember,
     Mark,
     RubricCriterion,
+    Subject,
     Submission,
+    SubmissionFile,
     User,
+    UserRole,
 )
 from app.deps import get_db, get_storage
 from app.schemas.review import (
@@ -215,6 +222,12 @@ def get_submission_detail(
         )
 
     marks = db.query(Mark).filter(Mark.submission_id == sub.id).all()
+    sub_files = (
+        db.query(SubmissionFile)
+        .filter(SubmissionFile.submission_id == sub.id)
+        .order_by(SubmissionFile.created_at.asc())
+        .all()
+    )
     return SubmissionDetailOut(
         id=sub.id,
         assignment_id=sub.assignment_id,
@@ -230,6 +243,7 @@ def get_submission_detail(
         extraction_quality=sub.extraction_quality,
         evaluation=eval_out,
         marks=marks,
+        files=sub_files,
     )
 
 
@@ -376,17 +390,9 @@ def start_evaluation(
     }
 
 
-@router.get("/submissions/{submission_id}/file")
-def download_submission_file(
-    submission_id: uuid.UUID,
-    user: dict = Depends(current_user),
-    db: Session = Depends(get_db),
-    storage: Storage = Depends(get_storage),
-):
-    sub = db.query(Submission).filter(Submission.id == submission_id).first()
-    if not sub or not sub.file_path:
-        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found."}})
-
+def _assert_can_read_submission_file(
+    db: Session, sub: Submission, user: dict
+) -> None:
     uid = uuid.UUID(user["id"])
     role = user["role"]
     if role == "STUDENT":
@@ -403,7 +409,192 @@ def download_submission_file(
     elif role == "FACULTY":
         _check_faculty_assignment(db, sub.assignment_id, user)
 
+
+@router.get("/assignments/{assignment_id}/export")
+def export_assignment_marks_xlsx(
+    assignment_id: uuid.UUID,
+    user: dict = Depends(require_role("FACULTY", "ADMIN")),
+    db: Session = Depends(get_db),
+):
+    assignment = _check_faculty_assignment(db, assignment_id, user)
+    subject = db.query(Subject).filter(Subject.id == assignment.subject_id).first()
+    course_code = subject.code if subject else ""
+    course_name = subject.name if subject else ""
+
+    enrolled_students = (
+        db.query(User)
+        .join(Enrollment, Enrollment.student_id == User.id)
+        .filter(
+            Enrollment.subject_id == assignment.subject_id,
+            User.role == UserRole.STUDENT,
+            User.is_active.is_(True),
+        )
+        .order_by(User.register_no.asc().nullslast(), User.name.asc())
+        .all()
+    )
+
+    subs = (
+        db.query(Submission)
+        .filter(Submission.assignment_id == assignment_id, Submission.is_latest.is_(True))
+        .all()
+    )
+    sub_ids = [s.id for s in subs]
+
+    eval_by_sub: dict[uuid.UUID, Evaluation] = {}
+    mark_by_student: dict[uuid.UUID, Mark] = {}
+    sub_by_student: dict[uuid.UUID, Submission] = {}
+
+    if sub_ids:
+        for ev in (
+            db.query(Evaluation)
+            .filter(Evaluation.submission_id.in_(sub_ids))
+            .order_by(Evaluation.created_at.desc())
+            .all()
+        ):
+            if ev.submission_id not in eval_by_sub:
+                eval_by_sub[ev.submission_id] = ev
+
+        for m in db.query(Mark).filter(Mark.submission_id.in_(sub_ids)).all():
+            if m.student_id not in mark_by_student:
+                mark_by_student[m.student_id] = m
+
+        for s in subs:
+            if s.student_id is not None:
+                sub_by_student[s.student_id] = s
+
+        group_ids = [s.group_id for s in subs if s.group_id is not None]
+        if group_ids:
+            group_sub_map = {s.group_id: s for s in subs if s.group_id is not None}
+            for gm in db.query(GroupMember).filter(GroupMember.group_id.in_(group_ids)).all():
+                if gm.student_id not in sub_by_student and gm.group_id in group_sub_map:
+                    sub_by_student[gm.student_id] = group_sub_map[gm.group_id]
+
+    enrolled_ids = {st.id for st in enrolled_students}
+    extra_student_ids = [sid for sid in sub_by_student if sid not in enrolled_ids]
+    if extra_student_ids:
+        extras = (
+            db.query(User)
+            .filter(User.id.in_(extra_student_ids))
+            .order_by(User.register_no.asc().nullslast(), User.name.asc())
+            .all()
+        )
+        all_students = list(enrolled_students) + list(extras)
+    else:
+        all_students = list(enrolled_students)
+
+    total_students = len(all_students)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Marks"
+
+    ws.append(["Course Code", course_code])
+    ws.append(["Course Name", course_name])
+    ws.append(["Assignment", assignment.title])
+    ws.append(["Maximum Marks", float(assignment.max_marks)])
+    ws.append(["Total Students", total_students])
+    ws.append([])
+    ws.append(
+        [
+            "S.No",
+            "Name",
+            "Register Number",
+            "Department",
+            "Status",
+            "Submitted At (UTC)",
+            "Late",
+            "AI Marks",
+            "Final Marks",
+            "Max Marks",
+        ]
+    )
+
+    for idx, st in enumerate(all_students, start=1):
+        sub = sub_by_student.get(st.id)
+        mark = mark_by_student.get(st.id)
+        if not mark and sub is not None:
+            # Fallback if mark was keyed to submission
+            mark = next((m for m in mark_by_student.values() if m.submission_id == sub.id), None)
+        ev = eval_by_sub.get(sub.id) if sub else None
+
+        dept = st.department or (subject.department if subject else None) or "-"
+        status_label = sub.status.value if sub else "NOT_SUBMITTED"
+        submitted_at = sub.submitted_at.strftime("%Y-%m-%d %H:%M") if sub else "-"
+        late_label = "Yes" if (sub and sub.is_late) else ("No" if sub else "-")
+        ai_marks = float(ev.total_ai_marks) if (ev and ev.total_ai_marks is not None) else ""
+        final_marks = float(mark.final_total) if mark else ""
+
+        ws.append(
+            [
+                idx,
+                st.name,
+                st.register_no or st.roll_no or "-",
+                dept,
+                status_label,
+                submitted_at,
+                late_label,
+                ai_marks,
+                final_marks,
+                float(assignment.max_marks),
+            ]
+        )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    wb.close()
+
+    slug = re.sub(r"[^a-z0-9]+", "-", (assignment.title or "assignment").lower()).strip("-") or "assignment"
+    filename = f"{slug}-marks.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/submissions/{submission_id}/file")
+def download_submission_file(
+    submission_id: uuid.UUID,
+    user: dict = Depends(current_user),
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+):
+    sub = db.query(Submission).filter(Submission.id == submission_id).first()
+    if not sub or not sub.file_path:
+        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found."}})
+
+    _assert_can_read_submission_file(db, sub, user)
+
     file_path = storage.open_path(sub.file_path)
     if not Path(file_path).is_file():
         raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found on disk."}})
     return FileResponse(path=file_path)
+
+
+@router.get("/submissions/{submission_id}/files/{file_id}")
+def download_submission_file_by_id(
+    submission_id: uuid.UUID,
+    file_id: uuid.UUID,
+    user: dict = Depends(current_user),
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+):
+    sub = db.query(Submission).filter(Submission.id == submission_id).first()
+    if not sub:
+        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "Submission not found."}})
+
+    _assert_can_read_submission_file(db, sub, user)
+
+    sf = (
+        db.query(SubmissionFile)
+        .filter(SubmissionFile.id == file_id, SubmissionFile.submission_id == submission_id)
+        .first()
+    )
+    if not sf:
+        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found."}})
+
+    file_path = storage.open_path(sf.file_path)
+    if not Path(file_path).is_file():
+        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found on disk."}})
+    return FileResponse(path=file_path, filename=sf.original_filename)

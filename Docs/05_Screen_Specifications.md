@@ -59,7 +59,7 @@ Each screen lists purpose, layout, data, actions and states. Wireframes are ASCI
 
 ## F7 Faculty courses (`/faculty/courses`) & F8 Course roster (`/faculty/courses/[id]`)
 - **F7 Courses**: Lists courses taught by the faculty member (`code`, `name`, `department`, student count, assignment count). Form to create a new course (`POST /faculty/courses`) and action to delete courses without assignments (`DELETE /faculty/courses/{id}`).
-- **F8 Course detail & roster**: Displays enrolled active students (with Remove action), search/add by student register number (`GET /faculty/courses/{id}/students/search`, `POST /faculty/courses/{id}/students`), and an `.xlsx` roster upload dropzone (`POST /faculty/courses/{id}/students/import`).
+- **F8 Course detail & roster**: Displays enrolled active students (with Remove action), course details edit form (`PATCH /faculty/courses/{id}`), search/add by student register number (`GET /faculty/courses/{id}/students/search`, `POST /faculty/courses/{id}/students`), and an `.xlsx` roster upload dropzone (`POST /faculty/courses/{id}/students/import`).
 - States: loading skeleton, duplicate course code error (409), forbidden course access (403), import summary (`imported`, `already_enrolled`, `skipped`) with row-level error table.
 
 ## F2 Assignment wizard
@@ -71,7 +71,8 @@ Steps:  (1 Type) - (2 Basics) - (3 Core idea) - (4 Rubric) - (5 Samples) - (6 Se
 |  [ Back ]     [ Save draft ]            [ Next ]          |
 +-----------------------------------------------------------+
 ```
-- First "Next" creates the draft (`POST /assignments`). Later steps use `PUT`.
+- First "Next" or "Save draft" creates the draft (`POST /assignments`). Later steps use `PUT`.
+- Supports configuring labeled required submission file slots (e.g., `Presentation File`, `Report File`), `late_penalty_cap`, rubric presets, and criterion descriptions.
 - Step 4 uses `RubricBuilder` with running total.
 - Final step shows `ValidationChecklist`. Buttons: Save, then Publish (enabled after Save succeeds).
 - Editing a published assignment reuses the wizard. A banner states "Students can already see this assignment. Rubric changes apply to the next evaluation."

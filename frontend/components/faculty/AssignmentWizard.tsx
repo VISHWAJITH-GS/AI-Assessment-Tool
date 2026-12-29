@@ -16,6 +16,7 @@ import {
   useUpdateRubric,
   type FacultyAssignmentDetailOut,
 } from '@/lib/queries/faculty';
+import type { RequiredFileSlot } from '@/lib/types';
 import type { AssignmentStatus } from '@/status';
 
 const STEPS = [
@@ -26,9 +27,39 @@ const STEPS = [
   'Review and publish',
 ] as const;
 
+const RUBRIC_PRESETS: Record<
+  string,
+  { label: string; criteria: { name: string; description: string; maxMarks: number }[] }
+> = {
+  case_study: {
+    label: 'Case study (40 marks)',
+    criteria: [
+      { name: 'Core concepts & accuracy', description: 'Technical correctness and depth.', maxMarks: 20 },
+      { name: 'Analysis & trade-offs', description: 'Comparisons, examples, and reasoning.', maxMarks: 12 },
+      { name: 'Clarity & structure', description: 'Organization and presentation.', maxMarks: 8 },
+    ],
+  },
+  report_presentation: {
+    label: 'Report & presentation (40 marks)',
+    criteria: [
+      { name: 'Technical depth & methodology', description: 'Problem framing and solution rigor.', maxMarks: 16 },
+      { name: 'Results & analysis', description: 'Evidence, evaluation, and conclusions.', maxMarks: 14 },
+      { name: 'Report & slide clarity', description: 'Formatting, visuals, and conciseness.', maxMarks: 10 },
+    ],
+  },
+  written_short: {
+    label: 'Written assignment (40 marks)',
+    criteria: [
+      { name: 'Core concepts & accuracy', description: 'Covers expected key points accurately.', maxMarks: 25 },
+      { name: 'Clarity & structure', description: 'Well-structured explanation.', maxMarks: 15 },
+    ],
+  },
+};
+
 interface RubricDraft {
   id: string;
   name: string;
+  description: string;
   maxMarks: number;
 }
 
@@ -51,6 +82,7 @@ export function AssignmentWizard({
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [draftMsg, setDraftMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [persistedId, setPersistedId] = useState<string | null>(initial?.id ?? null);
@@ -78,10 +110,16 @@ export function AssignmentWizard({
   const [isGroup, setIsGroup] = useState(initial?.is_group ?? false);
   const [maxGroupSize, setMaxGroupSize] = useState(initial?.max_group_size ?? 3);
   const [latePenaltyPerDay, setLatePenaltyPerDay] = useState(
-    initial ? Number(initial.late_penalty_per_day) : 2
+    initial ? Number(initial.late_penalty_per_day) : 5
+  );
+  const [latePenaltyCap, setLatePenaltyCap] = useState(
+    initial ? Number(initial.late_penalty_cap) : 100
   );
   const [hardCutoffDays, setHardCutoffDays] = useState<number | ''>(
     initial?.hard_cutoff_days ?? 3
+  );
+  const [requiredFiles, setRequiredFiles] = useState<RequiredFileSlot[]>(
+    initial?.required_files?.length ? initial.required_files : []
   );
 
   const [rubric, setRubric] = useState<RubricDraft[]>(
@@ -89,11 +127,12 @@ export function AssignmentWizard({
       ? initial.criteria.map((c) => ({
           id: c.id,
           name: c.name,
+          description: c.description ?? '',
           maxMarks: Number(c.max_marks),
         }))
       : [
-          { id: 'c-1', name: 'Core concepts & accuracy', maxMarks: 25 },
-          { id: 'c-2', name: 'Clarity & structure', maxMarks: 15 },
+          { id: 'c-1', name: 'Core concepts & accuracy', description: '', maxMarks: 25 },
+          { id: 'c-2', name: 'Clarity & structure', description: '', maxMarks: 15 },
         ]
   );
 
@@ -144,22 +183,84 @@ export function AssignmentWizard({
       );
     }
   }
+  if (type !== 'GFORM' && requiredFiles.some((f) => !f.label.trim())) {
+    validationIssues.push('Give every required file slot a label (or remove empty slots).');
+  }
+
+  function buildCommonFields() {
+    const cleanedSlots =
+      type === 'GFORM'
+        ? []
+        : requiredFiles
+            .map((f) => ({ label: f.label.trim(), required: Boolean(f.required) }))
+            .filter((f) => f.label.length > 0);
+    return {
+      title: title.trim(),
+      instructions: instructions.trim() || null,
+      core_idea: coreIdea.trim() || null,
+      max_marks: Number(maxMarks),
+      deadline: deadline ? new Date(deadline).toISOString() : null,
+      is_group: isGroup,
+      max_group_size: isGroup ? Number(maxGroupSize) : null,
+      late_penalty_per_day: Number(latePenaltyPerDay),
+      late_penalty_cap: Number(latePenaltyCap),
+      hard_cutoff_days: hardCutoffDays === '' ? null : Number(hardCutoffDays),
+      required_files: cleanedSlots,
+    };
+  }
+
+  async function handleSaveDraft() {
+    if (!subjectId || !title.trim()) {
+      setErrorMsg('Select a course and enter a title before saving a draft.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    setDraftMsg(null);
+    try {
+      const commonFields = buildCommonFields();
+      let targetId = persistedId;
+      if (!targetId) {
+        const created = await createMutation.mutateAsync({
+          subject_id: subjectId,
+          type,
+          ...commonFields,
+        });
+        targetId = created.id;
+        setPersistedId(created.id);
+        setPersistedStatus(created.status);
+      } else {
+        const updated = await updateMutation.mutateAsync({
+          assignmentId: targetId,
+          body: commonFields,
+        });
+        setPersistedStatus(updated.status);
+      }
+      if (rubric.length > 0 && rubric.every((c) => c.name.trim())) {
+        await rubricMutation.mutateAsync({
+          assignmentId: targetId,
+          criteria: rubric.map((c) => ({
+            name: c.name.trim(),
+            description: c.description.trim() || null,
+            max_marks: Number(c.maxMarks),
+            levels_json: [],
+          })),
+        });
+      }
+      setDraftMsg('Draft saved. You can continue editing or publish later.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save draft.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handlePersist(action: 'save' | 'publish') {
     setSaving(true);
     setErrorMsg(null);
+    setDraftMsg(null);
     try {
-      const commonFields = {
-        title: title.trim(),
-        instructions: instructions.trim() || null,
-        core_idea: coreIdea.trim() || null,
-        max_marks: Number(maxMarks),
-        deadline: deadline ? new Date(deadline).toISOString() : null,
-        is_group: isGroup,
-        max_group_size: isGroup ? Number(maxGroupSize) : null,
-        late_penalty_per_day: Number(latePenaltyPerDay),
-        hard_cutoff_days: hardCutoffDays === '' ? null : Number(hardCutoffDays),
-      };
+      const commonFields = buildCommonFields();
 
       let targetId = persistedId;
       let targetStatus = persistedStatus;
@@ -187,6 +288,7 @@ export function AssignmentWizard({
         assignmentId: targetId,
         criteria: rubric.map((c) => ({
           name: c.name.trim() || 'Criterion',
+          description: c.description.trim() || null,
           max_marks: Number(c.maxMarks),
           levels_json: [],
         })),
@@ -362,113 +464,259 @@ export function AssignmentWizard({
         )}
 
         {step === 2 && (
-          <div className="grid gap-4 sm:grid-cols-2 max-w-2xl">
-            <div>
-              <label htmlFor="asg-due" className="block text-sm font-medium text-fg">
-                Deadline
-              </label>
-              <input
-                id="asg-due"
-                type="datetime-local"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
-              />
-            </div>
-            <div>
-              <label htmlFor="asg-max-marks" className="block text-sm font-medium text-fg">
-                Maximum marks
-              </label>
-              <input
-                id="asg-max-marks"
-                type="number"
-                min={1}
-                value={maxMarks}
-                onChange={(e) => setMaxMarks(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
-              />
-            </div>
-            <div>
-              <label htmlFor="asg-late-pen" className="block text-sm font-medium text-fg">
-                Late penalty (marks/day)
-              </label>
-              <input
-                id="asg-late-pen"
-                type="number"
-                min={0}
-                value={latePenaltyPerDay}
-                onChange={(e) => setLatePenaltyPerDay(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
-              />
-            </div>
-            <div>
-              <label htmlFor="asg-cutoff" className="block text-sm font-medium text-fg">
-                Hard cutoff (days)
-              </label>
-              <input
-                id="asg-cutoff"
-                type="number"
-                min={0}
-                value={hardCutoffDays}
-                onChange={(e) =>
-                  setHardCutoffDays(e.target.value === '' ? '' : Number(e.target.value))
-                }
-                placeholder="No cutoff"
-                className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
-              />
-            </div>
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-2">
-              <div className="flex items-center gap-2.5">
-                <input
-                  id="asg-group"
-                  type="checkbox"
-                  checked={isGroup}
-                  onChange={(e) => setIsGroup(e.target.checked)}
-                  className="h-4 w-4 rounded border-border"
-                />
-                <label htmlFor="asg-group" className="text-sm font-medium text-fg">
-                  Group assignment
+          <div className="space-y-6 max-w-2xl">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="asg-due" className="block text-sm font-medium text-fg">
+                  Deadline
                 </label>
+                <input
+                  id="asg-due"
+                  type="datetime-local"
+                  value={deadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+                />
               </div>
-              {isGroup && (
-                <div className="flex items-center gap-2">
-                  <label htmlFor="asg-max-group" className="text-sm text-muted-fg">
-                    Maximum team count
-                  </label>
+              <div>
+                <label htmlFor="asg-max-marks" className="block text-sm font-medium text-fg">
+                  Maximum marks
+                </label>
+                <input
+                  id="asg-max-marks"
+                  type="number"
+                  min={1}
+                  value={maxMarks}
+                  onChange={(e) => setMaxMarks(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+                />
+              </div>
+              <div>
+                <label htmlFor="asg-late-pen" className="block text-sm font-medium text-fg">
+                  Late penalty (% / day)
+                </label>
+                <input
+                  id="asg-late-pen"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={latePenaltyPerDay}
+                  onChange={(e) => setLatePenaltyPerDay(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+                />
+              </div>
+              <div>
+                <label htmlFor="asg-late-cap" className="block text-sm font-medium text-fg">
+                  Late penalty cap (%)
+                </label>
+                <input
+                  id="asg-late-cap"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={latePenaltyCap}
+                  onChange={(e) => setLatePenaltyCap(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+                />
+              </div>
+              <div>
+                <label htmlFor="asg-cutoff" className="block text-sm font-medium text-fg">
+                  Hard cutoff (days)
+                </label>
+                <input
+                  id="asg-cutoff"
+                  type="number"
+                  min={0}
+                  value={hardCutoffDays}
+                  onChange={(e) =>
+                    setHardCutoffDays(e.target.value === '' ? '' : Number(e.target.value))
+                  }
+                  placeholder="No cutoff"
+                  className="mt-1.5 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg"
+                />
+              </div>
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-2">
+                <div className="flex items-center gap-2.5">
                   <input
-                    id="asg-max-group"
-                    type="number"
-                    min={2}
-                    max={10}
-                    value={maxGroupSize}
-                    onChange={(e) => setMaxGroupSize(Number(e.target.value))}
-                    className="w-20 rounded-md border border-border bg-bg px-2.5 py-1 text-sm text-fg"
+                    id="asg-group"
+                    type="checkbox"
+                    checked={isGroup}
+                    onChange={(e) => setIsGroup(e.target.checked)}
+                    className="h-4 w-4 rounded border-border"
                   />
+                  <label htmlFor="asg-group" className="text-sm font-medium text-fg">
+                    Group assignment
+                  </label>
                 </div>
-              )}
+                {isGroup && (
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="asg-max-group" className="text-sm text-muted-fg">
+                      Maximum team count
+                    </label>
+                    <input
+                      id="asg-max-group"
+                      type="number"
+                      min={2}
+                      max={10}
+                      value={maxGroupSize}
+                      onChange={(e) => setMaxGroupSize(Number(e.target.value))}
+                      className="w-20 rounded-md border border-border bg-bg px-2.5 py-1 text-sm text-fg"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
+
+            {type !== 'GFORM' && (
+              <div className="border-t border-border pt-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-medium text-fg">Required submission files</h3>
+                    <p className="text-xs text-muted-fg">
+                      Define labeled file slots (e.g., Presentation File, Report File) so students know exactly what to upload.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setRequiredFiles([
+                          { label: 'Presentation File', required: true },
+                          { label: 'Report File', required: true },
+                        ])
+                      }
+                    >
+                      Presentation + Report
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setRequiredFiles((prev) => [
+                          ...prev,
+                          { label: `File ${prev.length + 1}`, required: true },
+                        ])
+                      }
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      Add file label
+                    </Button>
+                  </div>
+                </div>
+
+                {requiredFiles.length === 0 ? (
+                  <p className="rounded-md border border-border bg-bg p-3 text-xs text-muted-fg">
+                    No fixed file labels configured. Students can upload one or more PDF/DOCX files freely.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {requiredFiles.map((slot, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg p-3"
+                      >
+                        <input
+                          type="text"
+                          value={slot.label}
+                          aria-label={`File slot ${idx + 1} label`}
+                          placeholder="e.g. Presentation File"
+                          onChange={(e) =>
+                            setRequiredFiles((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, label: e.target.value } : item
+                              )
+                            )
+                          }
+                          className="min-w-[180px] flex-1 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-fg"
+                        />
+                        <label className="inline-flex items-center gap-2 text-xs font-medium text-fg">
+                          <input
+                            type="checkbox"
+                            checked={slot.required}
+                            onChange={(e) =>
+                              setRequiredFiles((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, required: e.target.checked } : item
+                                )
+                              )
+                            }
+                            className="h-4 w-4 rounded border-border"
+                          />
+                          Required
+                        </label>
+                        <button
+                          type="button"
+                          aria-label={`Remove file slot ${idx + 1}`}
+                          onClick={() =>
+                            setRequiredFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="rounded p-1.5 text-muted-fg hover:text-danger"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {step === 3 && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-muted-fg">
                 Running total: <strong className="text-fg">{rubricTotal}</strong> / {maxMarks}{' '}
                 marks
                 {!rubricMatches && ' — must equal maximum marks.'}
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setRubric((prev) => [...prev, { id: `c-${Date.now()}`, name: '', maxMarks: 5 }])
-                }
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add criterion
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Select rubric preset"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const preset = RUBRIC_PRESETS[e.target.value];
+                    if (!preset) return;
+                    setRubric(
+                      preset.criteria.map((c, idx) => ({
+                        id: `preset-${Date.now()}-${idx}`,
+                        name: c.name,
+                        description: c.description,
+                        maxMarks: c.maxMarks,
+                      }))
+                    );
+                    e.target.value = '';
+                  }}
+                  className="h-8 rounded-md border border-border bg-bg px-2.5 text-xs text-fg"
+                >
+                  <option value="" disabled>
+                    Select rubric template...
+                  </option>
+                  {Object.entries(RUBRIC_PRESETS).map(([key, preset]) => (
+                    <option key={key} value={key}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setRubric((prev) => [
+                      ...prev,
+                      { id: `c-${Date.now()}`, name: '', description: '', maxMarks: 5 },
+                    ])
+                  }
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add criterion
+                </Button>
+              </div>
             </div>
             {rubric.length === 0 ? (
               <p className="rounded-md border border-border bg-bg p-4 text-sm text-muted-fg">
@@ -494,6 +742,20 @@ export function AssignmentWizard({
                         )
                       }
                       placeholder="Criterion name"
+                      className="flex-1 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-fg"
+                    />
+                    <input
+                      type="text"
+                      value={c.description}
+                      aria-label={`Criterion ${idx + 1} description`}
+                      onChange={(e) =>
+                        setRubric((prev) =>
+                          prev.map((item) =>
+                            item.id === c.id ? { ...item, description: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Evaluation guidance (optional)"
                       className="flex-1 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-fg"
                     />
                     <input
@@ -535,9 +797,11 @@ export function AssignmentWizard({
             deadline={deadline}
             maxMarks={maxMarks}
             latePenaltyPerDay={latePenaltyPerDay}
+            latePenaltyCap={latePenaltyCap}
             hardCutoffDays={hardCutoffDays}
             isGroup={isGroup}
             maxGroupSize={maxGroupSize}
+            requiredFiles={type === 'GFORM' ? [] : requiredFiles}
             rubric={rubric}
             rubricTotal={rubricTotal}
             rubricMatches={rubricMatches}
@@ -551,14 +815,42 @@ export function AssignmentWizard({
         )}
       </div>
 
-      <div className="flex items-center justify-between">
+      {draftMsg && (
+        <div
+          role="status"
+          className="rounded-md border border-success/40 bg-success/10 px-4 py-2.5 text-sm text-success"
+        >
+          {draftMsg}
+        </div>
+      )}
+
+      {errorMsg && step !== 4 && (
+        <div
+          role="alert"
+          className="rounded-md border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm text-danger"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={initial ? `/faculty/assignments/${initial.id}` : '/faculty'}
           className="text-sm text-muted-fg hover:text-fg"
         >
           Cancel
         </Link>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {(persistedStatus === null || persistedStatus === 'DRAFT') && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || !subjectId || !title.trim()}
+              onClick={handleSaveDraft}
+            >
+              {saving ? 'Saving...' : 'Save draft'}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"

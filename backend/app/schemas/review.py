@@ -5,6 +5,7 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 from app.db.models import EvalStatus, SubmissionStatus
+from app.schemas.submissions import SubmissionFileOut
 
 
 class SubmissionListItem(BaseModel):
@@ -82,6 +83,7 @@ class SubmissionDetailOut(BaseModel):
     extraction_quality: str | None
     evaluation: EvaluationOut | None = None
     marks: list[MarkOut] = Field(default_factory=list)
+    files: list[SubmissionFileOut] = Field(default_factory=list)
 
 
 class CriterionScorePatch(BaseModel):

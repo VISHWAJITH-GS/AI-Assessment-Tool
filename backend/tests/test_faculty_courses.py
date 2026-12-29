@@ -522,3 +522,54 @@ def test_delete_course_guards_assignments_and_deletes_empty_course():
         app.dependency_overrides.clear()
 
 
+def test_update_course_updates_fields_and_writes_audit():
+    fid = uuid.uuid4()
+    cid = uuid.uuid4()
+    subject = SimpleNamespace(
+        id=cid,
+        code="22CS410",
+        name="DAA",
+        department="CSE",
+        created_at=datetime.now(timezone.utc),
+    )
+    added: list[object] = []
+
+    db = MagicMock()
+    subject_calls = {"n": 0}
+
+    def query_side_effect(*models):
+        q = MagicMock()
+        q.join.return_value = q
+        q.filter.return_value = q
+        first_model = models[0]
+        name = getattr(first_model, "__name__", str(first_model))
+        if name == "Subject":
+            subject_calls["n"] += 1
+            q.first.return_value = subject if subject_calls["n"] == 1 else None
+        elif name == "FacultySubject":
+            q.first.return_value = SimpleNamespace(faculty_id=fid, subject_id=cid)
+        else:
+            q.scalar.return_value = 0
+        return q
+
+    db.query.side_effect = query_side_effect
+    db.add.side_effect = added.append
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: {"id": str(fid), "role": "FACULTY"}
+    try:
+        client = TestClient(app)
+        res = client.patch(
+            f"/api/v1/faculty/courses/{cid}",
+            json={"code": "22CS415", "name": "Advanced Algorithms", "department": "AI&DS"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["code"] == "22CS415"
+        assert body["name"] == "Advanced Algorithms"
+        assert body["department"] == "AI&DS"
+        assert any(isinstance(x, AuditLog) and x.action == "COURSE_UPDATE" for x in added)
+    finally:
+        app.dependency_overrides.clear()
+
+

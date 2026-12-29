@@ -23,6 +23,7 @@ from app.schemas.courses import (
     FacultyCourseCreate,
     FacultyCourseDetailOut,
     FacultyCourseOut,
+    FacultyCourseUpdate,
     RosterImportResultOut,
     RosterImportRowError,
 )
@@ -625,6 +626,96 @@ def delete_faculty_course(
     )
     db.delete(subject)
     db.flush()
+
+
+def update_faculty_course(
+    db: Session,
+    faculty_id: uuid.UUID,
+    course_id: uuid.UUID,
+    body: FacultyCourseUpdate,
+) -> FacultyCourseOut:
+    subject = _get_faculty_course(db, faculty_id, course_id)
+    updates = body.model_dump(exclude_unset=True)
+    before = {
+        "code": subject.code,
+        "name": subject.name,
+        "department": subject.department,
+    }
+
+    if "code" in updates:
+        new_code = (updates["code"] or "").strip()
+        if not new_code:
+            raise HTTPException(
+                400,
+                detail={"error": {"code": "VALIDATION_ERROR", "message": "Course code cannot be empty."}},
+            )
+        dup = (
+            db.query(Subject)
+            .filter(func.lower(Subject.code) == new_code.lower(), Subject.id != course_id)
+            .first()
+        )
+        if dup:
+            raise HTTPException(
+                409,
+                detail={"error": {"code": "DUPLICATE_CODE", "message": f"Course code '{new_code}' already exists."}},
+            )
+        subject.code = new_code
+
+    if "name" in updates:
+        new_name = (updates["name"] or "").strip()
+        if not new_name:
+            raise HTTPException(
+                400,
+                detail={"error": {"code": "VALIDATION_ERROR", "message": "Course name cannot be empty."}},
+            )
+        subject.name = new_name
+
+    if "department" in updates:
+        dept = updates["department"].strip() if updates["department"] else None
+        subject.department = dept or None
+
+    db.flush()
+    write_audit(
+        db,
+        actor_id=faculty_id,
+        action="COURSE_UPDATE",
+        entity="subjects",
+        entity_id=subject.id,
+        before=before,
+        after={
+            "code": subject.code,
+            "name": subject.name,
+            "department": subject.department,
+        },
+    )
+
+    student_count = (
+        db.query(func.count(Enrollment.student_id))
+        .join(User, User.id == Enrollment.student_id)
+        .filter(
+            Enrollment.subject_id == course_id,
+            User.role == UserRole.STUDENT,
+            User.is_active.is_(True),
+        )
+        .scalar()
+        or 0
+    )
+    assignment_count = (
+        db.query(func.count(Assignment.id))
+        .filter(Assignment.subject_id == course_id)
+        .scalar()
+        or 0
+    )
+
+    return FacultyCourseOut(
+        id=subject.id,
+        code=subject.code,
+        name=subject.name,
+        department=subject.department,
+        student_count=int(student_count),
+        assignment_count=int(assignment_count),
+        created_at=subject.created_at,
+    )
 
 
 

@@ -71,6 +71,18 @@ export interface SubjectOut {
 
 // --- Student Assignments & Submissions (backend/app/schemas/submissions.py) ---
 
+export interface RequiredFileSlot {
+  label: string;
+  required: boolean;
+}
+
+export interface SubmissionFileOut {
+  id: string;
+  label: string;
+  original_filename: string;
+  extraction_quality?: string | null;
+}
+
 export interface StudentAssignmentOut {
   id: string;
   subject_id: string;
@@ -85,6 +97,7 @@ export interface StudentAssignmentOut {
   late_penalty_per_day: DecimalString;
   late_penalty_cap: DecimalString;
   hard_cutoff_days: number | null;
+  required_files?: RequiredFileSlot[];
 }
 
 export interface SubmissionOut {
@@ -99,6 +112,7 @@ export interface SubmissionOut {
   is_late: boolean;
   hours_late: DecimalString;
   file_path: string | null;
+  files?: SubmissionFileOut[];
 }
 
 export interface PenaltyPreview {

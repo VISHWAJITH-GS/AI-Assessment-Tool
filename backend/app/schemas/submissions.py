@@ -2,9 +2,10 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.db.models import AssignmentStatus, AssignmentType, SubmissionStatus
+from app.schemas.assignments import RequiredFileSlot
 
 
 class StudentAssignmentOut(BaseModel):
@@ -21,6 +22,16 @@ class StudentAssignmentOut(BaseModel):
     late_penalty_per_day: Decimal
     late_penalty_cap: Decimal
     hard_cutoff_days: int | None
+    required_files: list[RequiredFileSlot] = Field(default_factory=list)
+
+    model_config = {"from_attributes": True}
+
+
+class SubmissionFileOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    original_filename: str
+    extraction_quality: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -37,6 +48,7 @@ class SubmissionOut(BaseModel):
     is_late: bool
     hours_late: Decimal
     file_path: str | None
+    files: list[SubmissionFileOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

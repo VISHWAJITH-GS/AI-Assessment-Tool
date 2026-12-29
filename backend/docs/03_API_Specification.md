@@ -48,6 +48,7 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `GET /faculty/courses` | List courses (`subjects`) taught by the signed-in faculty member with counts. |
 | `POST /faculty/courses` | Create a course (`code`, `name`, `department`), map `faculty_subjects`, and write `audit_log`. |
 | `GET /faculty/courses/{course_id}` | Return course detail and enrolled active students for a taught course. |
+| `PATCH /faculty/courses/{course_id}` | Update course `code`, `name`, or `department` and write `audit_log`. |
 | `DELETE /faculty/courses/{course_id}` | Delete a taught course (if it has no assignments) and write `audit_log`. |
 | `GET /faculty/courses/{course_id}/students/search` | Search existing active students by register number (`q`). |
 | `POST /faculty/courses/{course_id}/students` | Enroll an existing active student by `register_no` or `student_id`. |
@@ -74,7 +75,7 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `GET /me/subjects` | List subjects the student is enrolled in. |
 | `GET /subjects/{subject_id}/assignments` | List published/active assignments for a subject. |
 | `GET /assignments/{assignment_id}/student-view` | Assignment details for students (no rubric/AI internals). |
-| `POST /assignments/{assignment_id}/submissions` | Upload submission file (PDF/DOCX/image); computes `is_late`, `hours_late`, `attempt_no`, `is_latest`. |
+| `POST /assignments/{assignment_id}/submissions` | Upload one or more submission files (`files` + `labels`, or single `file`; PDF/DOCX); enforces `required_files` slots and computes `is_late`, `hours_late`, `attempt_no`, `is_latest`. |
 | `GET /assignments/{assignment_id}/my-submissions` | List the student's (or their group's) submission attempts. |
 
 ### Groups (`app/api/groups.py`) — Requires `STUDENT`
@@ -97,7 +98,9 @@ All endpoints are mounted under `/api/v1` in `app/main.py`.
 | `GET /assignments/{assignment_id}/release-summary` | Summary (`total`, `reviewed`, `unreviewed`, `flagged`) before release. |
 | `POST /assignments/{assignment_id}/release` | Set `marks.released_at = now()`, transition submissions to `RELEASED` and assignment to `MARKS_RELEASED`. |
 | `POST /internal/assignments/{assignment_id}/start-evaluation` | Commit queued evaluations and dispatch `evaluate_submission` Celery tasks. |
-| `GET /submissions/{submission_id}/file` | Stream the raw uploaded submission file. |
+| `GET /assignments/{assignment_id}/export` | Download `.xlsx` workbook with course code, course name, total students, S.No, student name, register number, department, and marks. |
+| `GET /submissions/{submission_id}/file` | Stream the primary uploaded submission file. |
+| `GET /submissions/{submission_id}/files/{file_id}` | Stream an individual file from a multi-file submission. |
 
 ### Results (`app/api/results.py`) — Requires `STUDENT`
 | Method & Path | Description |

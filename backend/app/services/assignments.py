@@ -21,8 +21,9 @@ from app.db.models import (
     SampleDocument,
     SampleKind,
     Submission,
+    SubmissionFile,
 )
-from app.schemas.assignments import AssignmentCreate, AssignmentUpdate, RubricCriterionIn
+from app.schemas.assignments import AssignmentCreate, AssignmentUpdate, RequiredFileSlot, RubricCriterionIn
 from app.services.audit import write_audit
 from app.services.permissions import teaches_subject
 from app.services.state import InvalidTransition, transition, validate_for_save
@@ -40,11 +41,60 @@ def _get_faculty_assignment(db: Session, assignment_id: uuid.UUID, faculty_id: u
     return assignment
 
 
+def _normalize_required_files(slots: list[RequiredFileSlot] | list[dict] | None) -> list[dict]:
+    if not slots:
+        return []
+    if len(slots) > 10:
+        raise HTTPException(
+            400,
+            detail={
+                "error": {
+                    "code": "INVALID_FILE_SLOTS",
+                    "message": "At most 10 file slots are allowed per assignment.",
+                }
+            },
+        )
+    normalized: list[dict] = []
+    seen: set[str] = set()
+    for slot in slots:
+        raw_label = slot.label if isinstance(slot, RequiredFileSlot) else slot.get("label", "")
+        raw_req = slot.required if isinstance(slot, RequiredFileSlot) else slot.get("required", True)
+        label = str(raw_label).strip()
+        if not label:
+            raise HTTPException(
+                400,
+                detail={
+                    "error": {
+                        "code": "INVALID_FILE_SLOTS",
+                        "message": "Each required file slot must have a non-empty label.",
+                    }
+                },
+            )
+        key = label.lower()
+        if key in seen:
+            raise HTTPException(
+                400,
+                detail={
+                    "error": {
+                        "code": "INVALID_FILE_SLOTS",
+                        "message": f"Duplicate file slot label: '{label}'.",
+                    }
+                },
+            )
+        seen.add(key)
+        normalized.append({"label": label, "required": bool(raw_req)})
+    return normalized
+
+
 def create_assignment(db: Session, faculty_id: uuid.UUID, body: AssignmentCreate) -> Assignment:
     if body.type == AssignmentType.CODING:
         raise HTTPException(400, detail={"error": {"code": "UNSUPPORTED_TYPE", "message": "Coding assignments are out of scope."}})
     if not teaches_subject(db, faculty_id, body.subject_id):
         raise HTTPException(403, detail={"error": {"code": "FORBIDDEN", "message": "You do not teach this subject."}})
+
+    cfg = dict(body.config_json or {})
+    if body.required_files:
+        cfg["required_files"] = _normalize_required_files(body.required_files)
 
     assignment = Assignment(
         subject_id=body.subject_id,
@@ -62,7 +112,7 @@ def create_assignment(db: Session, faculty_id: uuid.UUID, body: AssignmentCreate
         late_penalty_cap=body.late_penalty_cap,
         hard_cutoff_days=body.hard_cutoff_days,
         show_ai_label=body.show_ai_label,
-        config_json=body.config_json,
+        config_json=cfg,
     )
     db.add(assignment)
     db.flush()
@@ -85,7 +135,20 @@ def update_assignment(
         raise HTTPException(409, detail={"error": {"code": "STATE_CONFLICT", "message": "Cannot edit after marks are released."}})
 
     before = {"title": assignment.title, "max_marks": str(assignment.max_marks)}
-    for field, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    required_files_provided = "required_files" in updates
+    required_files_val = updates.pop("required_files", None)
+    if "config_json" in updates and updates["config_json"] is not None:
+        assignment.config_json = dict(updates.pop("config_json"))
+    if required_files_provided:
+        cfg = dict(assignment.config_json or {})
+        if required_files_val:
+            cfg["required_files"] = _normalize_required_files(required_files_val)
+        else:
+            cfg.pop("required_files", None)
+        assignment.config_json = cfg
+
+    for field, value in updates.items():
         setattr(assignment, field, value)
     db.flush()
     write_audit(
@@ -293,6 +356,9 @@ def delete_assignment(db: Session, assignment_id: uuid.UUID, faculty_id: uuid.UU
             synchronize_session=False
         )
         db.query(Evaluation).filter(Evaluation.submission_id.in_(submission_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(SubmissionFile).filter(SubmissionFile.submission_id.in_(submission_ids)).delete(
             synchronize_session=False
         )
         db.query(Submission).filter(Submission.assignment_id == assignment.id).delete(

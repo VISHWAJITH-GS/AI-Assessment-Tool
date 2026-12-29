@@ -6,9 +6,8 @@ import { AlertTriangle, Download, Send } from 'lucide-react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CardSkeletonList } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/Button';
-import { exportSubmissionsToExcelCsv } from '@/lib/export-csv';
 import {
-  useAssignmentSubmissions,
+  assignmentExcelExportUrl,
   useFacultyAssignment,
   useReleaseMarks,
   useReleaseSummary,
@@ -21,7 +20,6 @@ export default function ReleaseMarksPage({
 }) {
   const { id } = use(params);
   const { data: assignment } = useFacultyAssignment(id);
-  const { data: submissions = [] } = useAssignmentSubmissions(id);
   const { data: summary, isLoading, isError, error, refetch } = useReleaseSummary(id);
   const release = useReleaseMarks(id);
   const [released, setReleased] = useState(false);
@@ -59,21 +57,12 @@ export default function ReleaseMarksPage({
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="font-heading text-2xl font-semibold text-fg">Release marks</h1>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={submissions.length === 0}
-          onClick={() =>
-            exportSubmissionsToExcelCsv(
-              assignment?.title ?? 'assignment',
-              assignment?.max_marks ?? 0,
-              submissions
-            )
-          }
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Export Excel
-        </Button>
+        <a href={assignmentExcelExportUrl(id)}>
+          <Button type="button" variant="outline">
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export Excel
+          </Button>
+        </a>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

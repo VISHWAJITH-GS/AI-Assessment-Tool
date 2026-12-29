@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.deps import get_db, get_storage
@@ -48,22 +48,34 @@ def student_assignment_view(
 @router.post("/assignments/{assignment_id}/submissions", response_model=SubmissionOut, status_code=201)
 def upload_submission(
     assignment_id: uuid.UUID,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    files: list[UploadFile] | None = File(None),
+    labels: list[str] = Form(default=[]),
     user: dict = Depends(require_role("STUDENT")),
     db: Session = Depends(get_db),
     storage: Storage = Depends(get_storage),
 ):
-    file.file.seek(0, 2)
-    size_bytes = file.file.tell()
-    file.file.seek(0)
-    return svc.create_submission(
+    raw_uploads = list(files) if files else ([file] if file is not None else [])
+    if not raw_uploads:
+        raise HTTPException(
+            400,
+            detail={"error": {"code": "VALIDATION_ERROR", "message": "Attach at least one file to submit."}},
+        )
+
+    items = []
+    for idx, upload in enumerate(raw_uploads):
+        upload.file.seek(0, 2)
+        size_bytes = upload.file.tell()
+        upload.file.seek(0)
+        slot_label = labels[idx] if idx < len(labels) and labels[idx].strip() else f"File {idx + 1}"
+        items.append((slot_label, upload.filename or f"submission_{idx + 1}.pdf", upload.file, size_bytes))
+
+    return svc.create_submission_files(
         db,
         storage,
         uuid.UUID(user["id"]),
         assignment_id,
-        file.filename or "submission.pdf",
-        file.file,
-        size_bytes,
+        items,
     )
 
 

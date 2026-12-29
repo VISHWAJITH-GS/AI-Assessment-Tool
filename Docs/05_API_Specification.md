@@ -39,6 +39,7 @@ Base path: `/api/v1`. Format: JSON unless stated. Auth: session cookie or bearer
 | GET | /faculty/courses | List courses (subjects) taught by signed-in faculty with student and assignment counts | Faculty only |
 | POST | /faculty/courses | Create a course (`code`, `name`, optional `department`) and map creating faculty via `faculty_subjects` | Faculty only; 409 on duplicate `code`; writes `audit_log` |
 | GET | /faculty/courses/{course_id} | Course detail with enrolled active students | Faculty must teach the course (403 otherwise) |
+| PATCH | /faculty/courses/{course_id} | Update course `code`, `name`, or `department` | Faculty must teach the course; 409 on duplicate `code`; writes `audit_log` |
 | DELETE | /faculty/courses/{course_id} | Delete a course taught by the signed-in faculty member | Rejects with 409 if the course has assignments; writes `audit_log` |
 | GET | /faculty/courses/{course_id}/students/search?q= | Search existing active students by register number | Faculty must teach the course; returns matching students with `already_enrolled` |
 | POST | /faculty/courses/{course_id}/students | Add an existing active student by `register_no` or `student_id` | Faculty must teach the course; add-only; writes `audit_log` |
@@ -92,6 +93,8 @@ Example create request:
 | POST | /assignments/{id}/approve-unflagged | Bulk approve |
 | GET | /assignments/{id}/release-summary | Counts: `total`, `reviewed`, `unreviewed`, `flagged` |
 | POST | /assignments/{id}/release | Set `released_at` on all marks. Returns counts. |
+| GET | /assignments/{id}/export | Download `.xlsx` workbook with course code/name, total students, S.No, student name, register no, department, and marks. |
+| GET | /submissions/{id}/files/{file_id} | Download an individual file belonging to a submission. |
 
 ## 7. Student
 
@@ -100,7 +103,7 @@ Example create request:
 | GET | /me/subjects | Enrolled subjects | |
 | GET | /subjects/{id}/assignments | Published and later assignments | Never DRAFT or SAVED |
 | GET | /assignments/{id}/student-view | Instructions, deadline, own attempts, penalty preview | |
-| POST | /assignments/{id}/submissions | Multipart file upload | Types: PDF, DOCX. Max 20 MB. Sets `is_late` and `hours_late`. |
+| POST | /assignments/{id}/submissions | Multipart upload (`files` + optional `labels`, or single `file`). Types: PDF, DOCX. Max 20 MB per file. Sets `is_late` and `hours_late`; enforces `required_files` slots when configured. |
 | GET | /assignments/{id}/my-submissions | Attempt history | |
 | POST | /assignments/{id}/groups | Create group | Group assignments only |
 | POST | /groups/{id}/members | Add member by email (`@student.tce.edu`) | Member must be enrolled and not in another group for this assignment |

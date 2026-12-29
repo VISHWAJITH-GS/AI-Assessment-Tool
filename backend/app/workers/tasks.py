@@ -12,6 +12,7 @@ from app.db.models import (
     RubricCriterion,
     SampleDocument,
     Submission,
+    SubmissionFile,
     SubmissionStatus,
 )
 from app.db.session import SessionLocal
@@ -119,7 +120,67 @@ def run_evaluation(evaluation_id: str | uuid.UUID) -> str:
         # Stage 1: Extract and COMMIT text immediately so provider errors never roll it back.
         stage = "extraction"
         storage = get_storage()
-        if sub.file_path and (not sub.extracted_text or sub.extraction_quality in {None, "PARTIAL", "FAILED", "EMPTY", "OCR_UNAVAILABLE"}):
+        sub_files = (
+            db.query(SubmissionFile)
+            .filter(SubmissionFile.submission_id == sub.id)
+            .order_by(SubmissionFile.created_at.asc())
+            .all()
+        )
+        if sub_files:
+            needs_combine = not sub.extracted_text or sub.extraction_quality in {
+                None,
+                "PARTIAL",
+                "FAILED",
+                "EMPTY",
+                "OCR_UNAVAILABLE",
+            }
+            if needs_combine:
+                sections: list[str] = []
+                qualities: list[str] = []
+                for sf in sub_files:
+                    if not sf.extracted_text or sf.extraction_quality in {
+                        None,
+                        "PARTIAL",
+                        "FAILED",
+                        "EMPTY",
+                        "OCR_UNAVAILABLE",
+                    }:
+                        local_path = storage.open_path(sf.file_path)
+                        f_text, f_quality = extract_submission_text(local_path)
+                        sf.extracted_text = f_text
+                        sf.extraction_quality = f_quality
+                    qualities.append(sf.extraction_quality or "EMPTY")
+                    if (sf.extracted_text or "").strip():
+                        sections.append(
+                            f"=== [{sf.label}] {sf.original_filename} ===\n{sf.extracted_text.strip()}"
+                        )
+
+                combined_text = "\n\n".join(sections)
+                if combined_text.strip():
+                    combined_quality = (
+                        "PARTIAL"
+                        if any(q in {"FAILED", "OCR_UNAVAILABLE", "PARTIAL"} for q in qualities)
+                        else "GOOD"
+                    )
+                elif "OCR_UNAVAILABLE" in qualities:
+                    combined_quality = "OCR_UNAVAILABLE"
+                elif "FAILED" in qualities:
+                    combined_quality = "FAILED"
+                else:
+                    combined_quality = "EMPTY"
+
+                sub.extracted_text = combined_text
+                sub.extraction_quality = combined_quality
+                db.commit()
+                logger.info(
+                    "Multi-file extraction completed eval=%s sub=%s files=%d quality=%s chars=%d",
+                    ev_uuid,
+                    sub_id_for_log,
+                    len(sub_files),
+                    combined_quality,
+                    len(combined_text.strip()),
+                )
+        elif sub.file_path and (not sub.extracted_text or sub.extraction_quality in {None, "PARTIAL", "FAILED", "EMPTY", "OCR_UNAVAILABLE"}):
             local_path = storage.open_path(sub.file_path)
             text, quality = extract_submission_text(local_path)
             sub.extracted_text = text
